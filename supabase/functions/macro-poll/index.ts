@@ -15,7 +15,7 @@ async function call(path: string) {
   return { path, ok: res.ok, status: res.status };
 }
 
-// 한국 정규장(월~금 9:00~15:30 KST)만 KIS(지수·개별종목) 갱신. 마감·주말엔 시세 안 변하니 건너뛰어 egress 절약.
+// 한국 정규장(월~금 9:00~15:30 KST)과 마감 직후 15:40까지 KIS(지수·개별종목) 갱신 — 15:30 종가(동시호가 결과)를 잡으려고. 그 밖엔 건너뛰어 egress 절약.
 // 환율은 항상 확인하되 동일 가격은 저장하지 않는다. 비트코인은 15분마다 갱신한다.
 function krMarketOpen(): boolean {
   const p = new Intl.DateTimeFormat("en-US", {
@@ -26,7 +26,7 @@ function krMarketOpen(): boolean {
   const hh = +(p.find((x) => x.type === "hour")?.value ?? "0");
   const mm = +(p.find((x) => x.type === "minute")?.value ?? "0");
   const mins = hh * 60 + mm;
-  return mins >= 9 * 60 && mins < 15 * 60 + 30;
+  return mins >= 9 * 60 && mins < 15 * 60 + 45;
 }
 
 // 크론(*/5)이 1~4분 늦게 도착해도 15분마다 1회 수집되도록, 정확히 0·15·30·45분이 아니라 그 뒤 5분 슬롯(시작분 % 15 < 5)으로 판정.
