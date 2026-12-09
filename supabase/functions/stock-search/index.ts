@@ -92,7 +92,6 @@ function searchUsStocksKr(query: string) {
 
 // 회사명/티커로 심볼 검색. market: "kr"=코스피/코스닥 자체사전만, "us"=미국(한글별칭+Finnhub)만, 없으면 둘 다
 Deno.serve(async (req) => {
-  if (req.headers.get("Authorization") !== `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`) return new Response("unauthorized", { status: 401 });
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS_HEADERS });
 
   const { query, market } = await req.json().catch(() => ({}));
