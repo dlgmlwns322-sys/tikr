@@ -28,7 +28,8 @@ async function issueToken(): Promise<{ access_token: string; expires_at: string 
   return { access_token: body.access_token, expires_at: expiresAt };
 }
 
-Deno.serve(async () => {
+Deno.serve(async (req) => {
+  if (req.headers.get("Authorization") !== `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`) return new Response("unauthorized", { status: 401 });
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
   const { data: cached } = await supabase

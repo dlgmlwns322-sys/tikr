@@ -37,6 +37,7 @@ interface QuoteRow {
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS_HEADERS });
+  if (req.headers.get("Authorization") !== `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`) return new Response("unauthorized", { status: 401, headers: CORS_HEADERS });
 
   const { symbol, korean_query } = await req.json().catch(() => ({}));
 

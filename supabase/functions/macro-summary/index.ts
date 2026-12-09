@@ -37,6 +37,7 @@ interface QuoteRow {
 // 확정적 매수/매도 지시가 아니라 추세·변동성 해석 중심으로 서술하도록 프롬프트에서 명시(투자 조언 아님을 항상 명시).
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS_HEADERS });
+  if (req.headers.get("Authorization") !== `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`) return new Response("unauthorized", { status: 401, headers: CORS_HEADERS });
 
   const { symbol, label } = await req.json().catch(() => ({}));
 

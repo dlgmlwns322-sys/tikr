@@ -2,6 +2,7 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+const TIKR_WRITE_SECRET = Deno.env.get("TIKR_WRITE_SECRET") ?? "";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -12,9 +13,10 @@ const CORS_HEADERS = {
 // tikr-analyst 서브에이전트(Claude Code)가 심층 리서치한 결과를 stock_summaries에 적재하는 전용 엔드포인트.
 // 프론트(loadSummary/loadMacroSummary)는 이 테이블 최신 row를 그대로 읽으므로, 여기 쓰는 것만으로
 // 앱의 "AI 종합 요약" 카드가 자동으로 갱신됨(앱 코드 변경 불필요). service_role 키는 여기서만 쓰고
-// 서브에이전트에는 절대 노출 안 함 — 서브에이전트는 이 함수를 anon key로만 호출.
+// 서브에이전트에는 절대 노출 안 함 — 서브에이전트는 x-tikr-write(PC 환경변수 TIKR_WRITE_SECRET)로만 호출.
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS_HEADERS });
+  if (!TIKR_WRITE_SECRET || req.headers.get("x-tikr-write") !== TIKR_WRITE_SECRET) return new Response("unauthorized", { status: 401, headers: CORS_HEADERS });
 
   const { symbol, summary, sources } = await req.json().catch(() => ({}));
   if (!symbol || !summary) {

@@ -35,7 +35,7 @@ model: opus
 분석이 끝나면 심볼별로 아래처럼 POST해서 `stock_summaries`에 적재한다(앱은 이 테이블 최신 row를 그대로 화면에 띄우므로 이것만으로 앱에 반영됨, 코드 변경 불필요):
 ```bash
 curl -s -X POST "https://rxaaouywglshpommdxnb.supabase.co/functions/v1/save-deep-analysis" \
-  -H "Content-Type: application/json" \
+  -H "Content-Type: application/json" -H "x-tikr-write: $TIKR_WRITE_SECRET" \
   -d '{"symbol":"005930.KS","summary":"...(3~6문장 심층 요약)...","sources":{"top_news":[{"title":"기사 제목","link":"https://..."}]}}'
 ```
 - `sources.top_news`는 실제로 참고한 기사 최대 6건, `{title, link}` 형태(기존 앱 뉴스 카드가 이 형태를 그대로 렌더링함).

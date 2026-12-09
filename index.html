@@ -658,14 +658,12 @@ async function toggleWatch(m, sym, bench, want) {
   } else {
     if (!sb) throw new Error('연결 실패');
     if (ex) {
-      const { error } = await sb.from('watchlist').delete().eq('symbol', ex.raw);
+      const { error } = await sb.rpc('tikr_watchlist_remove', { p_symbol: ex.raw });
       if (error) throw new Error(error.message);
     } else {
       const raw = m === 'KR' ? sym + (bench === 'KOSDAQ' ? '.KQ' : '.KS') : sym;
       const market = m === 'KR' ? (bench === 'KOSDAQ' ? 'kosdaq' : 'kospi') : 'nasdaq';
-      const { data: top } = await sb.from('watchlist').select('sort_order').order('sort_order', { ascending: false }).limit(1);
-      const next = top && top[0] && isN(top[0].sort_order) ? top[0].sort_order + 1 : 0;
-      const { error } = await sb.from('watchlist').insert({ symbol: raw, market, sort_order: next, alert_threshold_pct: -3 });
+      const { error } = await sb.rpc('tikr_watchlist_add', { p_symbol: raw, p_market: market });
       if (error) throw new Error(error.message);
     }
   }
