@@ -23,6 +23,7 @@ async function getToken(): Promise<string> {
 }
 
 Deno.serve(async (req) => {
+  if (req.headers.get("Authorization") !== `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`) return new Response("unauthorized", { status: 401 });
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS_HEADERS });
   const { symbol } = await req.json().catch(() => ({}));
   if (!symbol) return Response.json({ error: "symbol 필요" }, { status: 400, headers: CORS_HEADERS });

@@ -6,7 +6,8 @@ const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 // 바이낸스 공개 시장데이터 API는 인증 없이 조회 가능
 const SYMBOLS = ["BTCUSDT", "ETHUSDT", "XRPUSDT"];
 
-Deno.serve(async () => {
+Deno.serve(async (req) => {
+  if (req.headers.get("Authorization") !== `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`) return new Response("unauthorized", { status: 401 });
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
   const results = await Promise.all(

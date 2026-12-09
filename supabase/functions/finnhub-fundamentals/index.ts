@@ -9,6 +9,7 @@ const CORS_HEADERS = {
 // 미국 개별종목 밸류에이션(PER/PBR/배당수익률/52주최고저/시가총액) — 온디맨드, DB 저장 없음(컨센서스와 동일 패턴).
 // Finnhub Basic Financials(metric=all)는 무료 티어에서 접근 가능(실호출로 확인됨).
 Deno.serve(async (req) => {
+  if (req.headers.get("Authorization") !== `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`) return new Response("unauthorized", { status: 401 });
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS_HEADERS });
   const { symbol } = await req.json().catch(() => ({}));
   if (!symbol) return Response.json({ error: "symbol 필요" }, { status: 400, headers: CORS_HEADERS });

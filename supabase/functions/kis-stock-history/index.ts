@@ -58,6 +58,7 @@ async function fetchChunk(token: string, code: string, from: Date, to: Date) {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 Deno.serve(async (req) => {
+  if (req.headers.get("Authorization") !== `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`) return new Response("unauthorized", { status: 401 });
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS_HEADERS });
 
   const { symbol, days } = await req.json().catch(() => ({}));

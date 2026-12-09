@@ -39,7 +39,8 @@ function usMarketOpen(): boolean {
   return mins >= 9 * 60 + 30 && mins < 16 * 60;
 }
 
-Deno.serve(async () => {
+Deno.serve(async (req) => {
+  if (req.headers.get("Authorization") !== `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`) return new Response("unauthorized", { status: 401 });
   if (!usMarketOpen()) return Response.json({ skipped: "us market closed" });
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 

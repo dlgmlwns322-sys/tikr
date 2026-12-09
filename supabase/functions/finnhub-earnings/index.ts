@@ -16,6 +16,7 @@ function isoDate(d: Date): string {
 }
 
 Deno.serve(async (req) => {
+  if (req.headers.get("Authorization") !== `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`) return new Response("unauthorized", { status: 401 });
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS_HEADERS });
 
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);

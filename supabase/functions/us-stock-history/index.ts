@@ -14,6 +14,7 @@ const CORS_HEADERS = {
 // outputsize=full은 유료 전용으로 확인됨 — 대신 Yahoo Finance 공개 차트 API(무인증·무제한)로 교체.
 // 한국 종목(KIS)과 동일하게 1년치를 기본으로 채운다.
 Deno.serve(async (req) => {
+  if (req.headers.get("Authorization") !== `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`) return new Response("unauthorized", { status: 401 });
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS_HEADERS });
 
   const { symbol, range } = await req.json().catch(() => ({}));

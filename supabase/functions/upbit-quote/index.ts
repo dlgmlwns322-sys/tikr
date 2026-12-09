@@ -40,6 +40,7 @@ async function backfillMarket(market: string, symbol: string, days: number) {
 }
 
 Deno.serve(async (req) => {
+  if (req.headers.get("Authorization") !== `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`) return new Response("unauthorized", { status: 401 });
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
   const { days } = await req.json().catch(() => ({}));
 
