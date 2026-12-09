@@ -100,6 +100,7 @@ async function backfillOil(days: number) {
 }
 
 Deno.serve(async (req) => {
+  try { if (JSON.parse(atob((req.headers.get("Authorization") ?? "").split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).role !== "service_role") throw 0; } catch { return new Response("unauthorized", { status: 401 }); }
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
   const { days } = await req.json().catch(() => ({}));
 

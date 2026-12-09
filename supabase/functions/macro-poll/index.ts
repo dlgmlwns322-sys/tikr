@@ -35,7 +35,8 @@ function isUpbitSlot(minute: number): boolean {
   return minute % 15 < 5;
 }
 
-Deno.serve(async () => {
+Deno.serve(async (req) => {
+  try { if (JSON.parse(atob((req.headers.get("Authorization") ?? "").split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).role !== "service_role") throw 0; } catch { return new Response("unauthorized", { status: 401 }); }
   const startMinute = new Date().getUTCMinutes();
   const results = [];
   if (krMarketOpen()) {

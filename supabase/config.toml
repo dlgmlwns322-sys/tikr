@@ -412,3 +412,15 @@ enabled = true
 # declarative_schema_path = "./database"
 # JSON string passed through to pg-delta SQL formatting.
 # format_options = "{\"keywordCase\":\"upper\",\"indent\":2,\"maxWidth\":80,\"commaStyle\":\"trailing\"}"
+
+[functions.bond-korea]
+verify_jwt = true
+
+[functions.commodity-quote]
+verify_jwt = true
+
+[functions.macro-poll]
+verify_jwt = true
+
+[functions.check-price-alerts]
+verify_jwt = true

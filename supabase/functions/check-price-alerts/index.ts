@@ -67,7 +67,8 @@ function isFresh(symbol: string, kind: string, fetchedAt: string, now: Date): bo
   return sessionKeyFor(symbol, t) === sessionKeyFor(symbol, now);
 }
 
-Deno.serve(async () => {
+Deno.serve(async (req) => {
+  try { if (JSON.parse(atob((req.headers.get("Authorization") ?? "").split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).role !== "service_role") throw 0; } catch { return new Response("unauthorized", { status: 401 }); }
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
   // 나스닥 개별종목 시세는 별도 크론 없이 이 함수(1분 간격)가 finnhub-quote를 호출하는 김에
