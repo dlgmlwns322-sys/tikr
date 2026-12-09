@@ -6,7 +6,6 @@ const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
 const GEMINI_MODEL = "gemini-2.5-flash";
 
-// 브라우저(웹앱)에서 직접 호출하므로 CORS 헤더 필수 — 없으면 curl/서버 테스트는 통과해도 브라우저에서 막힘
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -33,8 +32,6 @@ interface QuoteRow {
   fetched_at: string;
 }
 
-// 개별 종목이 아닌 지수·환율·원자재·코인·채권 같은 매크로 자산용 추이+뉴스 코멘트.
-// 확정적 매수/매도 지시가 아니라 추세·변동성 해석 중심으로 서술하도록 프롬프트에서 명시(투자 조언 아님을 항상 명시).
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS_HEADERS });
   if (req.headers.get("Authorization") !== `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`) return new Response("unauthorized", { status: 401, headers: CORS_HEADERS });
@@ -47,8 +44,6 @@ Deno.serve(async (req) => {
 
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
-  // 개별종목 stock-summary와 동일한 문제: 5분 간격 폴링이라 "최신 N개"만 보면 전부 오늘 하루 안의
-  // 값이라 며칠짜리 흐름을 못 본다 → 넉넉히 가져온 뒤 날짜별 마지막 값만 남겨 일별 추이로 압축.
   const { data: rawQuotes, error } = await supabase
     .from("quote_history")
     .select("price, change, percent_change, fetched_at")
@@ -82,8 +77,6 @@ Deno.serve(async (req) => {
 
   const displayName = label || symbol;
 
-  // 지수·환율·원자재·코인·채권도 실제로는 뉴스로 설명 가능한 원인이 있는 경우가 많음(예: 반도체 업황 뉴스가
-  // 코스피를 움직이는 식) → label을 검색어로 국내 뉴스 후보를 모아 원인 후보로 함께 제공.
   const krNews = await callFunction("naver-news", { query: displayName, display: 20 }).catch(() => ({ items: [] }));
 
   const prompt = `너는 개인 투자자를 위한 시장 데이터 분석 비서다. 아래 데이터만 근거로, 추측 없이 "${displayName}"을 분석해라.
@@ -139,13 +132,9 @@ ${JSON.stringify((krNews.items ?? []).map((n: any, i: number) => ({ idx: i, titl
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: {
-          // 뉴스 6건까지 근거로 종합 추론시키면서 thinking 토큰도 같은 예산을 나눠 쓰다 보니
-          // 4096으론 가끔 답변이 잘려 JSON이 깨졌었음(finishReason=MAX_TOKENS) → 여유 있게 상향
           maxOutputTokens: 8192,
           responseMimeType: "application/json",
           responseSchema: schema,
-          // 여러 뉴스를 시세 흐름과 엮어 원인을 종합해야 해서 thinkingBudget 0(즉답)은 너무 얕음 —
-          // 기본 동적 사고 예산을 쓰도록 thinkingConfig 자체를 생략(모델이 필요한 만큼 추론)
         },
       }),
     },
@@ -164,9 +153,6 @@ ${JSON.stringify((krNews.items ?? []).map((n: any, i: number) => ({ idx: i, titl
   } catch {
     parsed = null;
   }
-  // 응답이 잘려서(MAX_TOKENS) JSON을 못 닫으면 raw가 깨진 텍스트 그대로 남는데, 이걸 그대로
-  // summary에 흘려보내면 사용자에게 JSON 잔해가 그대로 노출된다 — 이럴 땐 원문을 흘려보내지 말고
-  // 에러로 처리해서 사용자가 재시도하게 한다.
   if (!parsed) {
     return Response.json(
       { error: "gemini_incomplete", detail: `finishReason=${finishReason}, 응답이 완성되지 못했어요. 다시 시도해주세요.` },

@@ -12,8 +12,6 @@ const CORS_HEADERS = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-// kis-index와 동일한 inquire-price 계열이지만 시장구분코드가 "J"(개별 종목)인 버전.
-// watchlist에 코스피/코스닥 개별 종목(예: 000660.KS)이 추가됐을 때 이 함수로 시세를 채운다.
 async function getToken(): Promise<string> {
   const res = await fetch(`${SUPABASE_URL}/functions/v1/kis-auth`, {
     method: "POST",
@@ -52,7 +50,6 @@ Deno.serve(async (req) => {
 
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
-  // watchlist에서 코스피/코스닥 개별 종목(.KS/.KQ 접미사)만 골라서 조회
   const { data: watchlist, error } = await supabase.from("watchlist").select("symbol");
   if (error) return Response.json({ error: error.message }, { status: 500, headers: CORS_HEADERS });
 
@@ -65,7 +62,7 @@ Deno.serve(async (req) => {
   const results = [];
   let first = true;
   for (const symbol of krSymbols) {
-    if (!first) await new Promise((r) => setTimeout(r, 1100)); // KIS 초당 거래건수 제한 회피
+    if (!first) await new Promise((r) => setTimeout(r, 1100));
     first = false;
     const code = symbol.split(".")[0];
     try {
@@ -87,7 +84,6 @@ Deno.serve(async (req) => {
 
   const ok = results.filter((r): r is { symbol: string; price: number; change: number; percent_change: number; fetched_at: string } => !("error" in r));
 
-  // 장 마감 중에도 계속 폴링하면 직전과 동일 가격이 매번 새 row로 쌓이는 문제 방지 (MSFT/QQQ에서 겪은 버그와 동일 원인)
   const lastRows = await Promise.all(
     ok.map(async (r) => {
       const { data } = await supabase

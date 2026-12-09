@@ -154,13 +154,12 @@ body[data-detail] .bar{display:none}
 <div class="toast" id="toast"></div>
 <script>
 'use strict';
-// ═══════════════ 설정 ═══════════════
 const DEFAULT_URL = 'https://rxaaouywglshpommdxnb.supabase.co';
 const DEFAULT_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJ4YWFvdXl3Z2xzaHBvbW1keG5iIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODMwMTY5NjgsImV4cCI6MjA5ODU5Mjk2OH0.yTfqPgJTKBOQRCv7nh4f_oaFS7owQ6-uXEARTamf1xs';
 const APP_VER = 'v9.2';
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },   // 실패(저장 공간 등)는 false
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },
   del(k) { try { localStorage.removeItem(k); return true; } catch (e) { return false; } },
 };
 const CFG = (() => { const c = store.get('sa_cfg', {}); return c && typeof c === 'object' ? c : {}; })();
@@ -170,21 +169,18 @@ const MOCK = new URLSearchParams(location.search).get('mock');
 let sb = null;
 try { if (!MOCK && typeof supabase !== 'undefined') sb = supabase.createClient(SB_URL, SB_KEY); } catch (e) { sb = null; }
 
-// ═══════════════ 형식 ═══════════════
 const MINUS = '−';
 const isN = x => typeof x === 'number' && Number.isFinite(x);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const enc = s => encodeURIComponent(String(s ?? ''));
 function loc(a, d) { return a.toLocaleString('ko-KR', { minimumFractionDigits: d, maximumFractionDigits: d }); }
-// 부호 없는 값(음수만 −)
 function fN(x, d = 0) { if (!isN(x)) return ''; const a = Math.abs(x); const z = Number(a.toFixed(d)) === 0; return (x < 0 && !z ? MINUS : '') + loc(a, d); }
-// 부호 붙인 값(0이면 부호 없음)
 function sgn(v, d = 1) { if (!isN(v)) return ''; const a = Math.abs(v); if (Number(a.toFixed(d)) === 0) return loc(0, d); return (v > 0 ? '+' : MINUS) + loc(a, d); }
-const pct = (x, d = 1) => isN(x) ? sgn(x * 100, d) + '%' : '';     // 비율 → %
-const ppt = (x, d = 1) => isN(x) ? sgn(x * 100, d) + '%p' : '';    // 비율 → %p
-const ppv = (v, d = 1) => isN(v) ? sgn(v, d) + '%p' : '';          // 이미 %p 단위
+const pct = (x, d = 1) => isN(x) ? sgn(x * 100, d) + '%' : '';
+const ppt = (x, d = 1) => isN(x) ? sgn(x * 100, d) + '%p' : '';
+const ppv = (v, d = 1) => isN(v) ? sgn(v, d) + '%p' : '';
 const cl1 = (v, d = 1) => { if (!isN(v)) return ''; const r = Number(v.toFixed(d)); return r > 0 ? 'up' : r < 0 ? 'dn' : ''; };
-const clx = (x, d = 1) => isN(x) ? cl1(x * 100, d) : '';          // 비율의 색
+const clx = (x, d = 1) => isN(x) ? cl1(x * 100, d) : '';
 const WD = ['일', '월', '화', '수', '목', '금', '토'];
 function pd(s) { if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}/.test(s)) return null; const [y, m, d] = s.slice(0, 10).split('-').map(Number); return { y, m, d, w: new Date(Date.UTC(y, m - 1, d)).getUTCDay() }; }
 const dLong = s => { const p = pd(s); return p ? `${p.m}월 ${p.d}일(${WD[p.w]})` : ''; };
@@ -197,7 +193,6 @@ const mean = a => { const v = a.filter(isN); return v.length ? v.reduce((s, x) =
 function capUsd(x) { if (!isN(x) || x <= 0) return ''; if (x >= 1e12) return '$' + (x / 1e12).toFixed(2) + 'T'; if (x >= 1e10) return '$' + Math.round(x / 1e9) + 'B'; if (x >= 1e9) return '$' + (x / 1e9).toFixed(1) + 'B'; return '$' + Math.round(x / 1e6) + 'M'; }
 function capKrw(x) { if (!isN(x) || x <= 0) return ''; if (x >= 1e12) return loc(x / 1e12, 1) + '조원'; return loc(Math.round(x / 1e8), 0) + '억원'; }
 
-// ═══════════════ 상태 ═══════════════
 const S = {
   market: ['US', 'KR'].includes(store.get('tikr_market', 'US')) ? store.get('tikr_market', 'US') : 'US',
   period: ['1M', '3M', '1Y'].includes(store.get('tikr_period', '3M')) ? store.get('tikr_period', '3M') : '3M',
@@ -212,7 +207,6 @@ function getHoldings() {
 const setHoldings = a => { const ok = store.set('tikr_holdings', a); invalidate('mine'); return ok; };
 function getRules() { const r = store.get('tikr_rules', {}); const w = r && isN(r.max_weight) ? r.max_weight : 30; return { max_weight: Math.min(100, Math.max(5, w)) }; }
 
-// ═══════════════ 데이터 ═══════════════
 const CACHE = new Map();
 function invalidate(tag) { for (const k of [...CACHE.keys()]) if (!tag || k.startsWith(tag + ':')) CACHE.delete(k); }
 async function cached(key, ttl, fn) {
@@ -222,7 +216,6 @@ async function cached(key, ttl, fn) {
   const p = (async () => fn())();
   const entry = { p };
   CACHE.set(key, entry);
-  // 도는 중에 무효화(invalidate)됐으면 늦게 온 옛 결과로 캐시를 다시 채우지 않는다
   try { const v = await p; if (CACHE.get(key) === entry) CACHE.set(key, { t: Date.now(), v }); return v; }
   catch (e) { if (CACHE.get(key) === entry) CACHE.delete(key); throw e; }
 }
@@ -235,7 +228,6 @@ async function callRpc(fn, args) {
   return data;
 }
 const TTL = 10 * 60 * 1000;
-// tag: 캐시 무효화 묶음(mine = 보유·관심이 바뀌면 다시)
 function rpc(fn, args, tag = 'rpc') {
   return cached(`${tag}:${fn}:${JSON.stringify(args || {})}`, TTL, async () => {
     const d = await callRpc(fn, args);
@@ -249,7 +241,6 @@ async function fnPost(name, body) {
   if (!r.ok) throw new Error(String(r.status));
   return r.json();
 }
-// 관심종목(서버 watchlist, 기존 형식: US 'MU'·nasdaq / KR '000660.KS'·kospi)
 function wlParse(w) {
   const raw = String(w.symbol || ''); const mk = String(w.market || '').toLowerCase();
   const kr = /\.(KS|KQ)$/i.test(raw) || mk === 'kospi' || mk === 'kosdaq';
@@ -309,7 +300,6 @@ function nameBySym(by, H, sym) {
   return h ? nameOf(by, h) : sym;
 }
 
-// ═══════════════ 공통 조각 ═══════════════
 const IC = { back: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 18l-6-6 6-6"/></svg>' };
 const fbBtn = '<button class="hbtn" data-act="fb">의견</button>';
 const hd = (t, s, extra = '') => `<div class="hd"><div><h1>${esc(t)}</h1><p>${esc(s)}</p></div><div class="acts">${extra}${fbBtn}</div></div>`;
@@ -361,7 +351,6 @@ const tagsFor = (m, sym, H, W, extra = '') => {
   return t + extra;
 };
 
-// ═══════════════ 라우팅 ═══════════════
 const MAIN = ['home', 'find', 'mine'];
 const view = document.getElementById('view');
 let seq = 0; let cur = { name: 'home' };
@@ -402,7 +391,6 @@ window.addEventListener('hashchange', () => {
   route('nav');
 });
 
-// ═══════════════ 홈 ═══════════════
 const HOME_ROWS = {
   US: [['나스닥', 'COMP', v => fN(v, 0)], ['금', 'XAUUSD', v => '$' + fN(v, 0)], ['비트코인', 'BTC_USD', v => '$' + fN(v, 0)], ['원/달러', 'USDKRW', v => fN(v, 1)]],
   KR: [['코스피', 'KOSPI', v => fN(v, 2)], ['코스닥', 'KOSDAQ', v => fN(v, 2)], ['원/달러', 'USDKRW', v => fN(v, 1)], ['금', 'XAUUSD', v => '$' + fN(v, 0)]],
@@ -414,7 +402,6 @@ function leadHtml(m, s, k) {
     const i = agoChg(s.COMP, k), f = agoChg(s.USDKRW, k);
     if (!isN(i) || !isN(f)) return '';
     const w = (1 + i) * (1 + f) - 1;
-    // 표시 기준(소수 1자리 %)으로 0이면 보합 — 보합끼리는 헤드라인 생략, 방향 문구는 원화 환산 결과 부호에 맞춘다
     const si = sg(i), sf = sg(f), sw = sg(w);
     let t = '';
     if (si > 0) t = sf < 0 ? (sw < 0 ? '나스닥은 올랐지만 달러 약세로 원화 환산 수익률은 마이너스예요' : '나스닥은 올랐지만 달러 약세로 원화 환산 수익률은 줄었어요')
@@ -438,7 +425,6 @@ function leadHtml(m, s, k) {
           : (sa > 0 ? '코스피는 올랐고 코스닥은 보합이에요' : '코스피는 내렸고 코스닥은 보합이에요');
   return `<div class="lead">${t}</div><div class="leads num">${k} 코스피 ${sp(a)} · 코스닥 ${sp(b)}</div>`;
 }
-// 표시 기준 부호: 소수 1자리 %로 반올림해 0이면 0(보합)
 function sg(x) { if (!isN(x)) return 0; const r = Number((x * 100).toFixed(1)); return r > 0 ? 1 : r < 0 ? -1 : 0; }
 function zoneCell(l, x) { if (!x || !isN(x.v)) return cell(l, '', ''); return cell(l, Zc(x.pos), isN(x.pos) ? `52주 위치 ${pos100(x.pos)}` : ''); }
 function bondCell(l, x, k) {
@@ -483,7 +469,6 @@ async function scHome(r, my, reason) {
   if (paint(my, h) && reason !== 'state') afterMain(my, 'home');
 }
 
-// ═══════════════ 발견 ═══════════════
 function keyReason(x) {
   const c = [['p3x', 0.40, () => ['3M 초과 ' + ppt(x.r3x), x.r3x]], ['p1x', 0.25, () => ['1M 초과 ' + ppt(x.r1x), x.r1x]], ['py', 0.15, () => ['1Y ' + pct(x.y), x.y]],
     ['pv_eff', 0.20, () => [isN(x.v) ? '거래대금 ' + x.v.toFixed(1) + '배' : '', isN(x.v) ? x.v - 1 : null]]];
@@ -497,7 +482,6 @@ function keyReason(x) {
 function heldThemes(m) {
   const H = getHoldings(); if (!H.length) return null;
   const items = H.map(h => ({ market: h.market, symbol: h.symbol }));
-  // 내 종목 캐시에서만(없으면 태그 생략)
   for (const [k, c] of CACHE) if (k.startsWith('mine:tikr_holdings_json:') && 'v' in c && c.v && c.v.items) {
     const set = new Set(c.v.items.filter(x => x.market === m && x.theme && items.some(i => i.market === x.market && i.symbol === x.symbol)).map(x => x.theme));
     return set;
@@ -536,7 +520,6 @@ async function scFind(r, my, reason) {
   if (paint(my, h) && reason !== 'state') afterMain(my, 'find');
 }
 
-// ═══════════════ 테마 상세 ═══════════════
 async function scTheme(r, my) {
   const m = r.m, t = r.theme, k = S.period;
   paint(my, nav(t, '') + '<div class="body">' + loading(4) + '</div>');
@@ -566,7 +549,6 @@ async function scTheme(r, my) {
   paint(my, h);
 }
 
-// ═══════════════ 종목 상세 ═══════════════
 function splitLabel(s) {
   if (typeof s !== 'string' || !s) return ['', ''];
   const a = s.match(/^([^(]+?)\((.+)\)$/); if (a) return [a[1].trim(), a[2].trim()];
@@ -607,7 +589,6 @@ async function scStock(r, my) {
   const fs = f ? (m === 'US' ? (capUsd(f.cap_usd) ? '시총 ' + capUsd(f.cap_usd) : '') : (capKrw(f.cap_krw) ? '시총 ' + capKrw(f.cap_krw) : '')) : '';
   const [vl, vx] = splitLabel(v && v.label);
   let vs = '';
-  // 5년 위치(상단·중간·하단)는 판정(부담·보통·낮음)과 같은 기준이라 보조 줄에서 뺀다(중복 금지). 근거 펼침에 수치로.
   if (v && isN(v.pe) && v.pe > 0 && !/산출 불가/.test(vl)) vs = `PER ${fN(v.pe, 1)}배` + (vx ? ` · ${vx}` : '');
   else if (vx) vs = vx;
   h += `<div class="panel g3" style="margin-top:16px">${cell('모멘텀', mv, ms)}${cell('펀더멘털', fv, fs)}${cell('밸류에이션', vl, vs)}</div>`;
@@ -644,8 +625,6 @@ async function scStock(r, my) {
     }).catch(() => {});
   }
 }
-// want = 누른 버튼의 의도('add'|'remove'). 누르는 순간 서버 목록을 다시 받아 의도와 맞을 때만 바꾼다
-// (화면을 그릴 때 목록 조회가 실패해 '추가'로 보였던 기존 종목이 눌려도 지워지지 않게). 조회 실패면 아무것도 하지 않는다.
 async function toggleWatch(m, sym, bench, want) {
   CACHE.delete('mine:wl');
   const W = await watchlist();
@@ -671,17 +650,14 @@ async function toggleWatch(m, sym, bench, want) {
   return ex ? 'remove' : 'add';
 }
 
-// ═══════════════ 내 종목 ═══════════════
 function checksOf(md, latest, discs) {
   const { C, H } = md; const out = []; const lim = getRules().max_weight;
   const nm = x => nameOf(C.by, x.h);
-  // 평가 못 한 보유가 있으면 비중이 부풀려지므로 집중 판정은 하지 않는다(공란)
   const over = C.unvalued > 0 ? [] : C.rows.filter(x => isN(x.w) && x.w * 100 > lim).sort((a, b) => b.w - a.w);
   if (over.length) out.push({ k: 'w', c: '집중',
     t: over.slice(0, 2).map(x => `${nm(x)} ${(x.w * 100).toFixed(1)}%`).join(' · ') + (over.length > 2 ? ` 외 ${over.length - 2}` : ''),
     s: `단일 종목 한도 ${lim}% 초과` + (latest && isN(latest.s_div) ? ` · 분산 ${Math.round(latest.s_div)}/25` : ''),
     short: `${nm(over[0])} 비중 ${(over[0].w * 100).toFixed(1)}% · 한도 ${lim}% 초과` });
-  // 하위 10% = 순위(1이 최고)가 전체의 90% 초과(10종목이면 10위만)
   const low = C.rows.filter(x => { const mm = x.it && x.it.mom; return mm && isN(mm.rk) && isN(mm.n) && mm.n > 0 && mm.rk > mm.n * 0.9; });
   if (low.length) { const t = low.map(nm).join(' · ') + ' 모멘텀 하위 10%'; out.push({ k: 'w', c: '모멘텀', t, s: `합산 비중 ${(low.reduce((s, x) => s + (isN(x.w) ? x.w : 0), 0) * 100).toFixed(1)}%`, short: t }); }
   const themes = new Set(C.rows.map(x => x.it && x.it.theme).filter(Boolean));
@@ -755,7 +731,6 @@ async function scMine(r, my, reason) {
   }
   h += '<p class="foot"><button class="lnk" data-go="#/settings">연결 설정</button></p></div>';
   if (paint(my, h) && reason !== 'state') afterMain(my, 'mine');
-  // 추적 등록이 안 된 보유(추가 때 등록 실패 등)는 세션마다 한 번 다시 등록 — 시세는 다음 수집부터 들어온다
   if (H.length && my === seq) {
     for (const x of C.rows) {
       const k = keyOf(x.h);
@@ -765,16 +740,13 @@ async function scMine(r, my, reason) {
                                      p_bench: x.h.market === 'KR' ? (x.h.bench || null) : null }).catch(() => {});
     }
   }
-  // 점검 '참고'용 발견 데이터(없으면 받아 두고 다시 그림)
   if (H.length && my === seq) {
-    // 시장마다 한 번만 시도(실패해도 다시 그리기 반복 금지)
     const need = [...new Set(H.map(x => x.market))].filter(m => !S.discTried.has(m) && peek(`rpc:tikr_discover_json:${JSON.stringify({ p_market: m })}`) === undefined);
     need.forEach(m => S.discTried.add(m));
     if (need.length) Promise.all(need.map(m => rpc('tikr_discover_json', { p_market: m }).then(() => true).catch(() => false))).then(ok => { if (ok.some(Boolean) && my === seq && cur.name === 'mine') route('state'); });
   }
 }
 
-// ═══════════════ 포트폴리오 점수 ═══════════════
 async function scScore(r, my) {
   paint(my, nav('포트폴리오 점수', '') + '<div class="body">' + loading(6) + '</div>');
   let md, discs;
@@ -817,7 +789,6 @@ async function scScore(r, my) {
   paint(my, h);
 }
 
-// ═══════════════ 보유 편집 ═══════════════
 function mkLabel(x) { return x.market === 'US' ? '미국' : x.bench === 'KOSDAQ' ? '코스닥' : x.bench === 'KOSPI' ? '코스피' : '한국'; }
 function scEdit(r, my) {
   const H = getHoldings();
@@ -895,7 +866,7 @@ function editField(inp) {
     if (v !== null && (!isN(v) || v < 0 || v > 1e12)) { toast('평단은 숫자로 적어 주세요'); inp.value = x.avg != null ? String(x.avg) : ''; return; }
     const nv = v && v > 0 ? v : null; if (nv === x.avg) return; x.avg = nv;
   }
-  if (!setHoldings(H)) {   // 저장 실패면 입력을 저장된 값으로 되돌린다
+  if (!setHoldings(H)) {
     const old = getHoldings()[i];
     inp.value = !old ? '' : inp.dataset.f === 'qty' ? String(old.qty) : old.avg != null ? String(old.avg) : '';
     toast('기기에 저장하지 못했어요'); return;
@@ -903,7 +874,6 @@ function editField(inp) {
   toast('저장했어요');
 }
 
-// ═══════════════ 기준 설정·연결 설정 ═══════════════
 function scRules(r, my) {
   const g = getRules();
   paint(my, nav('기준 설정', '') + `<div class="body"><div class="panel"><div class="row"><span style="font-size:var(--f3)">단일 종목 한도</span><span class="unit"><input id="mw" class="inp num" inputmode="numeric" value="${g.max_weight}"><span style="font-size:var(--f3)">%</span></span></div></div></div>`);
@@ -920,7 +890,6 @@ function scSettings(r, my) {
 
 const SCREENS = { home: scHome, find: scFind, theme: scTheme, stock: scStock, mine: scMine, score: scScore, edit: scEdit, rules: scRules, settings: scSettings };
 
-// ═══════════════ 피드백·토스트 ═══════════════
 let toastT = null;
 function toast(msg) { const el = document.getElementById('toast'); el.textContent = msg; el.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('show'), 2200); }
 function fbOpen() { const w = document.getElementById('fbw'); w.hidden = false; S.fbScreen = (location.hash || '#/home').slice(0, 40); setTimeout(() => document.getElementById('fbt').focus(), 50); }
@@ -938,7 +907,6 @@ async function fbSend() {
   finally { b.disabled = false; }
 }
 
-// ═══════════════ 이벤트 ═══════════════
 document.addEventListener('click', async e => {
   const el = e.target.closest('[data-go],[data-act]');
   if (!el) return;
@@ -963,7 +931,6 @@ document.addEventListener('click', async e => {
   else if (a === 'add') addPick(el);
   else if (a === 'del') {
     const i = Number(el.dataset.i);
-    // 3초 안에 다시 누르면 삭제. 시간이 지나면 버튼 글자만 되돌린다(화면을 다시 그리면 입력 중인 값이 사라짐)
     if (S.delArm !== i) { S.delArm = i; el.textContent = '삭제 확인'; setTimeout(() => { if (S.delArm === i) { S.delArm = null; if (el.isConnected) el.textContent = '삭제'; } }, 3000); return; }
     S.delArm = null; const H = getHoldings(); H.splice(i, 1); toast(setHoldings(H) ? '삭제했어요' : '기기에 저장하지 못했어요'); route('state');
   }
@@ -985,7 +952,6 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.getElementById('fbw').hidden) fbClose(); });
 
-// ═══════════════ 시험 모드(?mock=경로) ═══════════════
 let MOCKD = null;
 async function mockData() { if (!MOCKD) { const r = await fetch(MOCK); MOCKD = await r.json(); } return MOCKD; }
 function mockSeries() {
@@ -1019,7 +985,6 @@ async function mockFn(name, body) {
   return {};
 }
 
-// ═══════════════ 시작 ═══════════════
 hist.push(location.hash || '#/home');
 route('nav');
 </script>

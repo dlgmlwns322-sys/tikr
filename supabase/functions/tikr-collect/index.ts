@@ -1,15 +1,6 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import * as L from "./logic.ts";
 
-// 티커 점수 수집기 — 점수 엔진(tikr_score) 입력: 확정 일봉·지수·환율·재무 스냅숏·산출 보류(가격 2출처 불일치).
-// 규칙: 볼트 「점수기준서_v1」 §10 · 「수집기_설계」. 계산은 DB 안에서(run_daily), 이 함수는 넣기만 한다.
-//   · 작업 대기열(tikr_score.collect_task)을 조금씩 빌려 처리 — 한 번 호출(벽시계 150초) 안에 못 끝낸 몫은 다음 크론이 잇는다.
-//   · 전송량: DB에서 큰 데이터를 읽지 않는다(빌린 작업 목록·요약 응답만, 수 KB). 외부 API 응답은 전송량에 안 잡힌다.
-// 요청 body.job
-//   kr       평일 16:05 KST~ : 한국 일봉·코스피·코스닥·환율(당일)
-//   us       화~토 06:35 KST~ : (남은 한국 몫) → 미국 일봉·나스닥 종합·환율 → Finnhub 2출처 대조 → 확정 산출(run)·정리(prune)
-//   fund     토 07:30 KST~    : 재무 스냅숏(미국 Finnhub, 한국 KIS)
-//   backfill 수동 {from, plan?, items?} : from부터 오늘까지 과거 일봉·지수·환율 전체
 
 const KIS = Deno.env.get("KIS_BASE_URL") ?? "https://openapi.koreainvestment.com:9443";
 const KIS_APP_KEY = Deno.env.get("KIS_APP_KEY")!;
@@ -18,18 +9,18 @@ const FINNHUB_API_KEY = Deno.env.get("FINNHUB_API_KEY")!;
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
-const BUDGET_MS = 110_000;   // 벽시계 150초 제한 안에서 여유
-const KIS_GAP_MS = 250;      // KIS 초당 거래건수 제한 — 다른 함수 몫을 남기고 초당 4건
-const FH_GAP_MS = 1_100;     // Finnhub 무료 분당 60회
-const LEASE = 8;             // 한 번에 빌리는 작업 수(시간이 모자라면 반납)
-const HISTORY_DAYS = 500;    // 전체 재수집 기간(1Y 창 + 조회 60평가일 + 준비 5 + 여유)
+const BUDGET_MS = 110_000;
+const KIS_GAP_MS = 250;
+const FH_GAP_MS = 1_100;
+const LEASE = 8;
+const HISTORY_DAYS = 500;
 const CURRENCY_TTL_DAYS = 30;
 
 const SERIES: Record<string, { code: string; market: L.Market }> = {
   "#COMP": { code: "COMP", market: "US" },
   "#KOSPI": { code: "KOSPI", market: "KR" },
   "#KOSDAQ": { code: "KOSDAQ", market: "KR" },
-  "#FX": { code: "USDKRW", market: "KR" },   // 원/달러: 한국 날짜, 16:00 KST 전 오늘 값은 미완성
+  "#FX": { code: "USDKRW", market: "KR" },
 };
 
 type Task = {
@@ -55,7 +46,6 @@ async function rpc(name: string, args: Record<string, unknown>) {
   return data;
 }
 
-// ── 외부 API ─────────────────────────────────────────
 
 let kisToken: string | null = null;
 async function token(): Promise<string> {
@@ -82,7 +72,6 @@ async function kisGet(path: string, trId: string, params: Record<string, string>
     });
     const body = await res.json().catch(() => null);
     if (res.ok && body?.rt_cd === "0") return body;
-    // 초당 거래건수 초과(EGW00201)·서버 오류만 잠시 뒤 재시도
     if (body?.msg_cd !== "EGW00201" && res.status < 500) {
       throw new Error(`KIS ${trId} ${res.status} ${body?.msg_cd ?? ""} ${body?.msg1 ?? ""}`.trim());
     }
@@ -100,13 +89,12 @@ async function fhGet(path: string, params: Record<string, string>): Promise<any>
     const res = await fetch(url);
     if (res.ok) return await res.json();
     await res.body?.cancel();
-    if (res.status !== 429 && res.status < 500) throw new Error(`Finnhub ${path} ${res.status}`);   // URL엔 키가 있어 싣지 않음
+    if (res.status !== 429 && res.status < 500) throw new Error(`Finnhub ${path} ${res.status}`);
     await sleep(2_000);
   }
   throw new Error(`Finnhub ${path} 재시도 초과`);
 }
 
-// 미국 일봉(수정주가 MODP=1). 1회 100건, from이 있으면 BYMD로 과거 페이지를 이어 붙인다.
 async function usDaily(excd: string, symbol: string, from: string | null): Promise<L.Bar[]> {
   const out = new Map<string, L.Bar>();
   let bymd = "";
@@ -121,7 +109,6 @@ async function usDaily(excd: string, symbol: string, from: string | null): Promi
   return [...out.values()].filter((b) => !from || b.d >= from).sort((a, b) => (a.d < b.d ? -1 : 1));
 }
 
-// 국내 일봉(수정주가 FID_ORG_ADJ_PRC=0). 1회 100건 한도 → 120일(약 83거래일) 단위로 쪼갠다.
 async function krDaily(code: string, from: string, to: string): Promise<L.Bar[]> {
   const out = new Map<string, L.Bar>();
   for (let end = to; end >= from;) {
@@ -149,8 +136,6 @@ async function seriesWindow(code: string, w: L.Window): Promise<L.Point[]> {
   return L.parseOverseasChart(body.output2);
 }
 
-// 겹침 창으로 받아 합치고, 같은 날짜 값이 다르면 그 날짜가 든 창만 최대 2회 다시 받는다.
-// 끝까지 다르면 충돌로 넘긴다 → DB가 직전 저장값 유지(없으면 그 날짜 보류) + 충돌 기록.
 async function collectSeries(code: string, market: L.Market, now: Date, from?: string) {
   const windows = L.seriesWindows(L.zoned(now, market === "US" ? "America/New_York" : "Asia/Seoul").date, from);
   const fetchAll = async (ws: L.Window[]) => {
@@ -167,13 +152,12 @@ async function collectSeries(code: string, market: L.Market, now: Date, from?: s
     conflicts = conflicts.flatMap((c) => {
       const ok = again.rows.find((p) => p.d === c.d);
       if (ok) { rows.set(c.d, ok.v); return []; }
-      return [again.conflicts.find((x) => x.d === c.d) ?? c];   // 다시 받아도 다르거나 빠짐 → 충돌 유지
+      return [again.conflicts.find((x) => x.d === c.d) ?? c];
     });
   }
   return { rows: [...rows.entries()].map(([d, v]) => ({ d, v })), conflicts };
 }
 
-// ── 작업 처리 ────────────────────────────────────────
 
 type Ctx = { job: string; d: string; now: Date; from?: string; stats: Record<string, number>; errors: string[] };
 
@@ -189,7 +173,6 @@ async function handleSeries(t: Task, ctx: Ctx): Promise<Outcome> {
   return ["done", `${r.rows.length}일${r.conflicts.length ? ` · 충돌 ${r.conflicts.length}` : ""}`];
 }
 
-// full = 전체 수집 시작일: DB가 그 구간의 저장 날짜를 이번 응답이 모두 덮는지 확인하고 한 번에 교체한다.
 async function ingestPx(market: L.Market, symbol: string, bars: L.Bar[],
                         opt: { full?: string; extra?: Record<string, unknown> } = {}) {
   return await rpc("tikr_collect_ingest", {
@@ -203,7 +186,6 @@ async function ingestPx(market: L.Market, symbol: string, bars: L.Bar[],
 
 async function handlePx(t: Task, ctx: Ctx): Promise<Outcome> {
   if (t.symbol.startsWith("#")) return await handleSeries(t, ctx);
-  // 전체 수집: 백필·수정주가 변경·새 종목(저장 이력 없음)·긴 공백(매일 받는 최근 구간 약 120일로 못 메움)
   const full = t.note === "full" || ctx.job === "backfill" || !t.last_d || t.last_d < L.addDays(ctx.d, -110);
   const today = L.zoned(ctx.now, t.market === "US" ? "America/New_York" : "Asia/Seoul").date;
   const fullFrom = ctx.from ?? L.addDays(today, -HISTORY_DAYS);
@@ -217,7 +199,7 @@ async function handlePx(t: Task, ctx: Ctx): Promise<Outcome> {
   let excd = t.excd;
   let bars: L.Bar[] = [];
   const extra: Record<string, unknown> = {};
-  if (t.market === "US" && !excd) {   // 거래소 코드 모름 → NAS·NYS·AMS 순서로 찾아 저장
+  if (t.market === "US" && !excd) {
     for (const x of ["NAS", "NYS", "AMS"]) {
       bars = await fetchBars(full, x);
       if (bars.length) { excd = x; extra.symbols = [{ market: "US", symbol: t.symbol, excd: x }]; break; }
@@ -232,8 +214,6 @@ async function handlePx(t: Task, ctx: Ctx): Promise<Outcome> {
   ctx.stats.px += res.px ?? 0;
   if ((res.incomplete ?? []).length > 0) return ["retry", "전체 수집이 저장 구간을 다 덮지 못함"];
   if (!full && (res.adjusted ?? []).length > 0) {
-    // 저장된 과거 종가가 바뀜(액면분할 등) → DB는 아무것도 쓰지 않았다. 전체를 받아 한 번에 교체
-    // (실패해도 다음 시도가 다시 감지한다).
     const all = await fetchBars(true, excd);
     const r2 = await ingestPx(t.market, t.symbol, all, { full: fullFrom });
     if ((r2.incomplete ?? []).length > 0) return ["retry", "수정주가 변경 · 전체 재수집 불완전"];
@@ -270,7 +250,7 @@ async function handleFund(t: Task, ctx: Ctx): Promise<Outcome> {
       extra.symbols = [{ market: "US", symbol: t.symbol, currency }];
     }
     let tomv: unknown = null, tomvCur: string | null = null;
-    if (currency && currency !== "USD" && t.excd) {   // 비USD 보고(ADR)만 KIS 상장 주식 기준 시총으로 대체
+    if (currency && currency !== "USD" && t.excd) {
       const o = (await kisGet("/uapi/overseas-price/v1/quotations/price-detail", "HHDFS76200200",
         { AUTH: "", EXCD: t.excd, SYMB: L.kisUsSymbol(t.symbol) })).output ?? {};
       tomv = o.tomv; tomvCur = typeof o.curr === "string" ? o.curr : null;
@@ -287,7 +267,6 @@ async function handleFund(t: Task, ctx: Ctx): Promise<Outcome> {
   return ["done", null];
 }
 
-// 한 단계(작업 종류)를 시간이 허락하는 만큼 처리. 남은 작업이 없으면 true(다른 호출이 처리 중이면 false).
 async function runPhase(job: string, d: string, ctx: Ctx, handle: (t: Task, c: Ctx) => Promise<Outcome>,
                         timeLeft: () => number): Promise<boolean> {
   const c = { ...ctx, job, d };
@@ -315,9 +294,6 @@ async function runPhase(job: string, d: string, ctx: Ctx, handle: (t: Task, c: C
 }
 
 Deno.serve(async (req) => {
-  // 크론(service_role)만 호출 — 앱 키로 부르면 KIS·Finnhub 호출 한도를 소모시킬 수 있다.
-  // 서명은 게이트웨이(verify_jwt 기본값 — --no-verify-jwt로 배포 금지)가 검증하고 여기선 역할만 본다.
-  // 크론에 저장된 service_role JWT는 함수 환경변수의 키와 글자가 다를 수 있다(2026-09-30 실측: 문자열 비교로 403).
   if (L.bearerRole(req.headers.get("Authorization")) !== "service_role") {
     return Response.json({ error: "forbidden" }, { status: 403 });
   }
@@ -339,18 +315,15 @@ Deno.serve(async (req) => {
       await runPhase("kr_px", d, ctx, handlePx, timeLeft);
     } else if (job === "us") {
       d = L.lastSession(now, "US");
-      // 전날 저녁 한국 수집이 덜 끝났거나 아예 안 돌았으면 여기서 마저(같은 평가일일 때만)
       const krDone = L.lastSession(now, "KR") !== d || await runPhase("kr_px", d, ctx, handlePx, timeLeft);
       if (krDone && await runPhase("us_px", d, ctx, handlePx, timeLeft) &&
           await runPhase("us_check", d, ctx, handleCheck, timeLeft)) {
-        // 한 번에 4건(시장·날짜)씩 — 요청 제한(8초) 안에서. 남으면 이어서 부른다.
         do {
           confirm = await rpc("tikr_collect_confirm", { p_d: d });
           stats.confirmed += (confirm as any)?.rows ?? 0;
         } while ((confirm as any)?.status === "partial" && timeLeft() > 20_000);
         const miss = (confirm as any)?.missing as [string, string][] | undefined;
         if (miss?.length) {
-          // 종목은 거래했는데 지수 값이 빠진 날(그 시장·날짜만 확정 보류됨) → 지수 작업을 다시 열어 재수집(3분·6분 뒤, 최대 3회)
           const done = [...new Set(miss.map(([code]) => code))].map((code) =>
             [code === "COMP" ? "us_px" : "kr_px", d, code === "COMP" ? "US" : "KR", `#${code}`, "retry", "지수 누락 재수집"]);
           await rpc("tikr_collect_ingest", { p: { done } });

@@ -22,7 +22,8 @@ test('24시간 자동 수집은 BTC_KRW 하나를 15분 간격으로 유지한�
 // 2026-10-01 앱 교체: 큰 표(시세 기록·일봉)는 앱이 직접 읽지 않고 DB 공개 함수 결과 JSON(수 KB)만 받는다.
 // 옛 앱(legacy.html)의 차트 조회 시험은 앱 교체로 대상이 없어져 이 시험들로 바꿨다.
 const APP_RPCS = new Set(['tikr_home_json', 'tikr_discover_json', 'tikr_theme_json', 'tikr_stock_json', 'tikr_holdings_json',
-  'tikr_search_json', 'tikr_feedback_add', 'tikr_track_symbol', 'tikr_portfolio_score_json']);
+  'tikr_search_json', 'tikr_feedback_add', 'tikr_track_symbol', 'tikr_portfolio_score_json', 'tikr_watchlist_add', 'tikr_watchlist_remove']);
+const SERVICE_REQ = () => new Request('http://x', { headers: { Authorization: `Bearer h.${btoa(JSON.stringify({ role: 'service_role' }))}.s` } });
 
 test('앱은 큰 표를 직접 조회하지 않고 관심종목 표만 필요한 열로 읽는다', () => {
   const html = read('index.html');
@@ -58,8 +59,17 @@ function loadHandler(path, { now, createClient, fetch }) {
   }
   const Deno = { env: { get: () => 'x' }, serve: (fn) => { handler = fn; } };
   new Function('Deno', 'createClient', 'fetch', 'Date', js)(Deno, createClient, fetch, FakeDate);
-  return handler;
+  return (req = SERVICE_REQ()) => handler(req);
 }
+
+test('예약 함수는 service_role 이 아닌 요청을 막는다', async () => {
+  for (const p of ['macro-poll', 'check-price-alerts']) {
+    const handler = loadHandler(`supabase/functions/${p}/index.ts`, { now: KR_OPEN, createClient: () => { throw new Error('호출되면 안 됨'); }, fetch: async () => { throw new Error('호출되면 안 됨'); } });
+    const anon = `Bearer h.${btoa(JSON.stringify({ role: 'anon' }))}.s`;
+    assert.equal((await handler(new Request('http://x'))).status, 401, p);
+    assert.equal((await handler(new Request('http://x', { headers: { Authorization: anon } }))).status, 401, p);
+  }
+});
 
 // PostgREST 체인을 흉내 내는 최소 가짜 클라이언트. 요청을 기록한다.
 function fakeSupabase({ alerts, quotes, revertErrors = 0 }) {

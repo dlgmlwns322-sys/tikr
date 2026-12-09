@@ -3,9 +3,6 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
-// Frankfurter는 인증 없이 조회 가능한 무료 환율 API (ECB 기준)
-// 히스토리 백필용: range 엔드포인트(/v1/시작일..종료일)로 1999년부터의 일별 환율을 무료로 제공
-// (ECB 휴장일·주말엔 데이터가 없어 실제 거래일수만큼만 채워짐)
 async function backfill(supabase: any, days: number) {
   const to = new Date();
   const from = new Date(to.getTime() - days * 24 * 60 * 60 * 1000);
@@ -64,7 +61,6 @@ Deno.serve(async (req) => {
     fetched_at: new Date().toISOString(),
   };
 
-  // Frankfurter는 하루 1번만 갱신되는 환율이라, 그보다 자주 폴링해도 직전과 같은 값이면 중복 row로만 쌓임 — 스킵
   const { data: lastRows } = await supabase
     .from("quote_history")
     .select("price")

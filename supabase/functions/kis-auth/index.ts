@@ -6,7 +6,7 @@ const KIS_APP_SECRET = Deno.env.get("KIS_APP_SECRET")!;
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
-const REFRESH_BUFFER_MS = 10 * 60 * 1000; // KIS 토큰 만료 10분 전 미리 재발급
+const REFRESH_BUFFER_MS = 10 * 60 * 1000;
 
 async function issueToken(): Promise<{ access_token: string; expires_at: string }> {
   const res = await fetch(`${KIS_BASE_URL}/oauth2/tokenP`, {

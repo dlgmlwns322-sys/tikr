@@ -6,7 +6,6 @@ const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
 const GEMINI_MODEL = "gemini-2.5-flash";
 
-// 브라우저(웹앱)에서 직접 호출하므로 CORS 헤더 필수 — 없으면 curl/서버 테스트는 통과해도 브라우저에서 막힘
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
@@ -47,8 +46,6 @@ Deno.serve(async (req) => {
 
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
-  // 인기 종목은 1~5분 간격으로 폴링되므로 "최신 5개"만 보면 전부 같은 날 안의 값이라 며칠짜리
-  // 흐름을 놓친다 → 넉넉히 가져온 뒤 날짜별 마지막 값만 남겨 "일별 종가 추이"로 압축한다.
   const { data: rawQuotes, error: quoteError } = await supabase
     .from("quote_history")
     .select("price, change, percent_change, fetched_at")
@@ -63,7 +60,7 @@ Deno.serve(async (req) => {
   const byDate = new Map<string, QuoteRow>();
   for (const q of rawQuotes ?? []) {
     const d = (q.fetched_at as string).slice(0, 10);
-    if (!byDate.has(d)) byDate.set(d, q as QuoteRow); // rawQuotes는 최신순 정렬이라 날짜당 처음 나오는 값이 그날의 최신값
+    if (!byDate.has(d)) byDate.set(d, q as QuoteRow);
   }
   const dailyQuotes = Array.from(byDate.entries())
     .sort((a, b) => a[0].localeCompare(b[0]))
@@ -77,9 +74,6 @@ Deno.serve(async (req) => {
     ? Math.round(((newest.price - oldest.price) / oldest.price) * 10000) / 100
     : null;
 
-  // 후보군은 넉넉히 모으고(국내 20건, 해외 7일치), 실제로 사용자에게 보여줄 건 Gemini가
-  // 가격 변동과 관련성 높은 국내기사 최대 3건만 골라내게 한다(해외기사는 사용자가 못 읽으므로
-  // 화면에 노출하지 않고 요약 생성 참고자료로만 사용).
   const [enNews, analyst, earnings, krNews] = await Promise.all([
     callFunction("finnhub-news", { symbol, days: 7 }).catch(() => ({ items: [] })),
     callFunction("finnhub-analyst", { symbol }).catch(() => ({ latest_recommendation: null, price_target: null })),
@@ -151,13 +145,9 @@ ${JSON.stringify(earningsForSymbol, null, 2)}`;
       body: JSON.stringify({
         contents: [{ parts: [{ text: prompt }] }],
         generationConfig: {
-          // 뉴스 6건까지 근거로 종합 추론시키면서 thinking 토큰도 같은 예산을 나눠 쓰다 보니
-          // 4096으론 가끔 답변이 잘려 JSON이 깨졌었음(finishReason=MAX_TOKENS) → 여유 있게 상향
           maxOutputTokens: 8192,
           responseMimeType: "application/json",
           responseSchema: schema,
-          // 여러 뉴스·컨센서스·실적 이벤트를 엮어 원인을 종합해야 해서 thinkingBudget 0(즉답)은 너무 얕음 —
-          // 기본 동적 사고 예산을 쓰도록 thinkingConfig 자체를 생략(모델이 필요한 만큼 추론)
         },
       }),
     },
@@ -176,9 +166,6 @@ ${JSON.stringify(earningsForSymbol, null, 2)}`;
   } catch {
     parsed = null;
   }
-  // 응답이 잘려서(MAX_TOKENS) JSON을 못 닫으면 raw가 깨진 텍스트 그대로 남는데, 이걸 그대로
-  // summary에 흘려보내면 사용자에게 JSON 잔해가 그대로 노출된다 — 이럴 땐 원문을 흘려보내지 말고
-  // 에러로 처리해서 사용자가 재시도하게 한다.
   if (!parsed) {
     return Response.json(
       { error: "gemini_incomplete", detail: `finishReason=${finishReason}, 응답이 완성되지 못했어요. 다시 시도해주세요.` },

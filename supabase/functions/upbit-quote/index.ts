@@ -3,11 +3,8 @@ import { createClient } from "jsr:@supabase/supabase-js@2";
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
-// 업비트 공개 API는 인증 없이 시세 조회 가능
 const MARKETS = ["KRW-BTC"];
 
-// 코인 백필: 업비트 공개 캔들 API(/v1/candles/days)로 일별 종가 히스토리를 무료·무인증으로 받는다.
-// 1회 최대 200개라 365일 채우려면 to(커서) 파라미터로 페이지네이션.
 async function backfillMarket(market: string, symbol: string, days: number) {
   const candles: any[] = [];
   let to: string | undefined = undefined;
@@ -21,8 +18,8 @@ async function backfillMarket(market: string, symbol: string, days: number) {
     const chunk = await res.json();
     if (!chunk.length) break;
     candles.push(...chunk);
-    to = chunk[chunk.length - 1].candle_date_time_utc; // 다음 페이지는 이 시점 이전(exclusive)부터
-    if (chunk.length < 200) break; // 더 받을 데이터 없음
+    to = chunk[chunk.length - 1].candle_date_time_utc;
+    if (chunk.length < 200) break;
   }
   const sorted = candles.sort(
     (a, b) => new Date(a.candle_date_time_utc).getTime() - new Date(b.candle_date_time_utc).getTime(),

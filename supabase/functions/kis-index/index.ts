@@ -6,7 +6,6 @@ const KIS_APP_SECRET = Deno.env.get("KIS_APP_SECRET")!;
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
-// 코스피(0001)·코스닥(1001) 지수 현재가 조회 — kis-auth로 캐시된 토큰 재사용
 const INDEXES: Record<string, string> = { "0001": "KOSPI", "1001": "KOSDAQ" };
 
 async function getToken(): Promise<string> {
@@ -43,8 +42,6 @@ function isoCompact(d: Date): string {
 }
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-// 코스피/코스닥 지수 과거 일별시세 백필용(1회성 호출). 개별종목(kis-stock-history)과 동일한 KIS
-// 기간별시세 계열 API(국내주식업종기간별시세)를 사용 — 1회 호출당 최대 100건이라 100일 단위로 쪼개서 이어붙임.
 async function fetchIndexChunk(token: string, code: string, from: Date, to: Date) {
   const url = new URL(`${KIS_BASE_URL}/uapi/domestic-stock/v1/quotations/inquire-daily-indexchartprice`);
   url.searchParams.set("FID_COND_MRKT_DIV_CODE", "U");
@@ -89,7 +86,7 @@ async function backfillIndex(supabase: any, token: string, code: string, name: s
     }
     remaining -= span;
     chunkEnd = new Date(chunkStart.getTime() - 24 * 60 * 60 * 1000);
-    await sleep(1100); // KIS 초당 거래건수 제한 회피 (구간 사이 + 다음 지수로 넘어가기 전에도 적용됨)
+    await sleep(1100);
   }
 
   const sorted = allRows.slice().sort((a, b) => a.stck_bsop_date.localeCompare(b.stck_bsop_date));
@@ -128,12 +125,11 @@ Deno.serve(async (req) => {
   const results = [];
   let first = true;
   for (const [code, name] of Object.entries(INDEXES)) {
-    if (!first) await new Promise((r) => setTimeout(r, 1100)); // KIS 초당 거래건수 제한 회피
+    if (!first) await new Promise((r) => setTimeout(r, 1100));
     first = false;
     try {
       const data = await fetchIndex(token, code);
       const out = data.output ?? {};
-      // prdy_vrss_sign: 1=상한 2=상승 3=보합 4=하한 5=하락 (KIS 공통 부호코드) — 하락일 땐 음수로 변환
       const isDown = out.prdy_vrss_sign === "4" || out.prdy_vrss_sign === "5";
       const rawChange = Math.abs(parseFloat(out.bstp_nmix_prdy_vrss ?? "0"));
       const rawPct = Math.abs(parseFloat(out.bstp_nmix_prdy_ctrt ?? "0"));
@@ -151,8 +147,6 @@ Deno.serve(async (req) => {
 
   const ok = results.filter((r) => !("error" in r)) as any[];
 
-  // 장 마감 중(야간·주말)에도 계속 폴링하면 직전과 동일한 가격이 매번 새 row로 쌓여
-  // MSFT/QQQ에서 겪었던 "평평한 선+끝에 튀는 점" 차트 버그가 재발함 — 직전 저장값과 가격이 같으면 스킵
   const lastRows = await Promise.all(
     ok.map(async (r) => {
       const { data } = await supabase

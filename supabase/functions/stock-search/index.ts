@@ -1,15 +1,11 @@
 const FINNHUB_API_KEY = Deno.env.get("FINNHUB_API_KEY")!;
 
-// 브라우저(웹앱)에서 직접 호출하므로 CORS 헤더 필수 — 없으면 curl/서버 테스트는 통과해도 브라우저에서 막힘
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
-// Finnhub search는 영문 글로벌 티커 위주라 한글 종목명(예: "하이닉스")은 못 찾음.
-// 코스피/코스닥 주요 종목은 자체 사전으로 보완 (별칭 포함, 부분일치).
-// symbol은 6자리 코드+.KS(코스피)/.KQ(코스닥) 형식.
 const KR_STOCKS: { symbol: string; name: string; aliases: string[] }[] = [
   { symbol: "005930.KS", name: "삼성전자", aliases: ["삼전"] },
   { symbol: "000660.KS", name: "SK하이닉스", aliases: ["하이닉스", "SK하이닉스"] },
@@ -41,7 +37,6 @@ function searchKrStocks(query: string) {
     .map((s) => ({ symbol: s.symbol, name: s.name }));
 }
 
-// 미국 주요 종목의 한글 이름 별칭 사전 (Finnhub search는 영문만 지원해서 "애플" 검색이 안 됨)
 const US_STOCKS_KR: { symbol: string; name: string; aliases: string[] }[] = [
   { symbol: "AAPL", name: "Apple Inc.", aliases: ["애플"] },
   { symbol: "NVDA", name: "NVIDIA Corp.", aliases: ["엔비디아"] },
@@ -90,7 +85,6 @@ function searchUsStocksKr(query: string) {
     .map((s) => ({ symbol: s.symbol, name: s.name }));
 }
 
-// 회사명/티커로 심볼 검색. market: "kr"=코스피/코스닥 자체사전만, "us"=미국(한글별칭+Finnhub)만, 없으면 둘 다
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS_HEADERS });
 
@@ -121,7 +115,6 @@ Deno.serve(async (req) => {
     .slice(0, 10)
     .map((r: Record<string, unknown>) => ({ symbol: r.symbol, name: r.description }));
 
-  // 한글 별칭으로 이미 찾은 종목은 Finnhub 결과에서 중복 제거
   const aliasSymbols = new Set(usAliasItems.map((i) => i.symbol));
   const dedupedFinnhub = finnhubItems.filter((i: { symbol: string }) => !aliasSymbols.has(i.symbol));
 
