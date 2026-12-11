@@ -6,18 +6,7 @@
 -- 적용: Supabase 정지 해제(청구주기 리셋 or Pro) 후 SQL Editor에서 1회 실행 → 그다음 하단 cron이 매일 자동.
 -- ════════════════════════════════════════════════════════════════
 
--- 1) 즉시 1회 정리: 3일 이전 데이터를 심볼×일자별 마지막 1행만 남기고 삭제
-with keep as (
-  select distinct on (symbol, (fetched_at at time zone 'Asia/Seoul')::date) id
-  from quote_history
-  where fetched_at < now() - interval '3 days'
-  order by symbol, (fetched_at at time zone 'Asia/Seoul')::date, fetched_at desc
-)
-delete from quote_history
-where fetched_at < now() - interval '3 days'
-  and id not in (select id from keep);
-
--- 2) 매일 새벽 3시(KST=UTC 18시) 자동 정리 크론 등록 (위와 동일 로직)
+-- 매일 새벽 3시(KST=UTC 18시) 자동 정리 크론 등록 (위와 동일 로직)
 select cron.schedule(
   'tikr-prune-quote-history',
   '0 18 * * *',
