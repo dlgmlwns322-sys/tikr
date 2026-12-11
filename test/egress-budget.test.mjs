@@ -59,7 +59,8 @@ function loadHandler(path, { now, createClient, fetch }) {
     constructor(...args) { super(...(args.length ? args : [clock()])); }
   }
   const Deno = { env: { get: () => 'x' }, serve: (fn) => { handler = fn; } };
-  new Function('Deno', 'createClient', 'fetch', 'Date', ...Object.keys(U), js)(Deno, createClient, fetch, FakeDate, ...Object.values(U));
+  const u = { ...U, quotaOk: async () => true };
+  new Function('Deno', 'createClient', 'fetch', 'Date', ...Object.keys(u), js)(Deno, createClient, fetch, FakeDate, ...Object.values(u));
   return (req = SERVICE_REQ()) => handler(req);
 }
 

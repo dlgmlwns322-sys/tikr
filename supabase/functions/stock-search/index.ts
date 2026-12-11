@@ -1,3 +1,5 @@
+import { quotaOk } from "../_shared/util.ts";
+
 const FINNHUB_API_KEY = Deno.env.get("FINNHUB_API_KEY")!;
 
 const CORS_HEADERS = {
@@ -88,8 +90,11 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS_HEADERS });
 
   const { query } = await req.json().catch(() => ({}));
-  if (!query) {
-    return Response.json({ error: "query is required" }, { status: 400, headers: CORS_HEADERS });
+  if (typeof query !== "string" || !query.trim() || query.length > 30) {
+    return Response.json({ error: "query 는 30자 이하 글자" }, { status: 400, headers: CORS_HEADERS });
+  }
+  if (!(await quotaOk("finnhub", 20))) {
+    return Response.json({ error: "잠시 뒤 다시" }, { status: 429, headers: CORS_HEADERS });
   }
 
   const usAliasItems = searchUsStocksKr(query);
@@ -98,9 +103,9 @@ Deno.serve(async (req) => {
   url.searchParams.set("q", query);
   url.searchParams.set("token", FINNHUB_API_KEY);
 
-  const res = await fetch(url);
-  if (!res.ok) {
-    return Response.json({ error: await res.text() }, { status: res.status, headers: CORS_HEADERS });
+  const res = await fetch(url).catch(() => null);
+  if (!res?.ok) {
+    return Response.json({ error: "검색 실패" }, { status: 502, headers: CORS_HEADERS });
   }
 
   const body = await res.json();

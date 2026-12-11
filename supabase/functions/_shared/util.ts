@@ -12,6 +12,16 @@ export function bearerRole(auth: string | null): string | null {
 
 export const isService = (req: Request) => bearerRole(req.headers.get("Authorization")) === "service_role";
 
+export async function quotaOk(fn: string, max: number): Promise<boolean> {
+  const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+  const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/rest/v1/rpc/tikr_fn_quota`, {
+    method: "POST",
+    headers: { apikey: key, Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ p_fn: fn, p_max: max }),
+  }).catch(() => null);
+  return r?.ok === true && (await r.json()) === true;
+}
+
 export function maskSecrets(msg: string): string {
   return msg.replace(/([?&](?:api_key|token)=)[^&\s)"']+/gi, "$1***");
 }
