@@ -53,9 +53,8 @@ Deno.serve(async (req) => {
 
   const symbols = (watchlist ?? []).map((w) => w.symbol);
 
-  const quotes = await Promise.all(
-    symbols.map(async (symbol) => ({ symbol, quote: await fetchQuote(symbol) })),
-  );
+  const quotes = (await Promise.allSettled(symbols.map(async (symbol) => ({ symbol, quote: await fetchQuote(symbol) }))))
+    .flatMap((r) => r.status === "fulfilled" ? [r.value] : []);
 
   const lastRows = await Promise.all(
     symbols.map(async (symbol) => {

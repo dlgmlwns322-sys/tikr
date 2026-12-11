@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { stripTypeScriptTypes } from 'node:module';
@@ -22,7 +22,7 @@ test('24시간 자동 수집은 BTC_KRW 하나를 15분 간격으로 유지한�
 // 2026-10-01 앱 교체: 큰 표(시세 기록·일봉)는 앱이 직접 읽지 않고 DB 공개 함수 결과 JSON(수 KB)만 받는다.
 // 옛 앱(legacy.html)의 차트 조회 시험은 앱 교체로 대상이 없어져 이 시험들로 바꿨다.
 const APP_RPCS = new Set(['tikr_home_json', 'tikr_discover_json', 'tikr_theme_json', 'tikr_stock_json', 'tikr_holdings_json',
-  'tikr_search_json', 'tikr_feedback_add', 'tikr_track_symbol', 'tikr_portfolio_score_json', 'tikr_watchlist_add', 'tikr_watchlist_remove']);
+  'tikr_search_json', 'tikr_feedback_add', 'tikr_track_symbol', 'tikr_untrack_symbol', 'tikr_portfolio_score_json', 'tikr_watchlist_add', 'tikr_watchlist_remove']);
 const SERVICE_REQ = () => new Request('http://x', { headers: { Authorization: `Bearer h.${btoa(JSON.stringify({ role: 'service_role' }))}.s` } });
 
 test('앱은 큰 표를 직접 조회하지 않고 관심종목 표만 필요한 열로 읽는다', () => {
@@ -72,10 +72,12 @@ test('예약 함수는 service_role 이 아닌 요청을 막는다', async () =>
 });
 
 // PostgREST 체인을 흉내 내는 최소 가짜 클라이언트. 요청을 기록한다.
-function fakeSupabase({ alerts, quotes, revertErrors = 0 }) {
+function fakeSupabase({ alerts = [], quotes = [], revertErrors = 0, watch = [] }) {
   const log = [];
   let revertLeft = revertErrors; // 되돌리기 갱신(enabled=true 또는 세션 조건)의 앞 N번을 DB 오류로
   const run = (q) => {
+    if (q.op === 'insert') return { error: null };
+    if (q.table === 'watchlist') return { data: watch.map((symbol) => ({ symbol })), error: null };
     if (q.table === 'price_alerts' && q.op === 'select') return { data: alerts.filter((a) => a.enabled), error: null };
     if (q.table === 'price_alerts' && q.op === 'update') {
       const id = q.filters.find((f) => f[1] === 'id')[2];
@@ -108,6 +110,7 @@ function fakeSupabase({ alerts, quotes, revertErrors = 0 }) {
       const b = {
         select(cols) { q.cols = cols ?? '*'; return b; },
         update(v) { q.op = 'update'; q.value = v; return b; },
+        insert(v) { q.op = 'insert'; q.value = v; return b; },
         eq(k, v) { q.filters.push(['eq', k, v]); return b; },
         in(k, v) { q.filters.push(['in', k, v]); return b; },
         or(v) { q.filters.push(['or', null, v]); return b; },
@@ -308,4 +311,52 @@ test('check-price-alerts: 되돌리기 저장이 한 번 실패해도 재시도�
   assert.equal(once.alerts[1].enabled, true);
   const down = await runAlerts({ now: WEEKEND, ...mk(), telegramFails: true, revertErrors: 99 });
   assert.deepEqual(down.body.revertFailed.sort(), ['AAPL(pct)', 'BTC_KRW(price)']);
+});
+
+test('앱: 보유를 지우면 앱이 등록한 추적을 닫는다', () => {
+  const html = read('index.html');
+  assert.match(html, /callRpc\('tikr_untrack_symbol', \{ p_market: x\.market, p_symbol: x\.symbol \}\)/);
+  const sql = readdirSync(join(root, 'supabase/migrations')).map((f) => read('supabase/migrations/' + f)).join('\n');
+  assert.match(sql, /create or replace function public\.tikr_untrack_symbol\(p_market text, p_symbol text\)/);
+  assert.match(sql, /grant execute on function public\.tikr_untrack_symbol\(text, text\) to anon, authenticated/);
+});
+
+test('finnhub-quote: 한 종목이 실패해도 나머지 시세는 저장한다', async () => {
+  const { client, log } = fakeSupabase({ watch: ['AAPL', 'BAD'] });
+  const fetch = async (url) => String(url).includes('BAD') ? new Response('limit', { status: 429 }) : new Response('{"c":101,"d":1,"dp":1}');
+  const handler = loadHandler('supabase/functions/finnhub-quote/index.ts', { now: '2026-09-23T15:00:00Z', createClient: () => client, fetch });
+  const res = await handler(new Request('http://x', { headers: { Authorization: 'Bearer x' } }));
+  assert.equal(res.status, 200);
+  assert.deepEqual(log.filter((q) => q.op === 'insert').flatMap((q) => q.value).map((r) => r.symbol), ['AAPL']);
+});
+
+test('앱: 점수 화면 첫 행은 거래일 수로 표시한다', () => {
+  assert.match(read('index.html'), /\$\{P\.length - 1\}거래일 전/);
+});
+
+test('stock-search: 상장 폐지 종목은 별칭 검색에 없다', async () => {
+  const handler = loadHandler('supabase/functions/stock-search/index.ts', { now: KR_OPEN, createClient: null, fetch: async () => new Response('{"result":[]}') });
+  const body = await (await handler(new Request('http://x', { method: 'POST', body: '{"query":"셀트리온"}' }))).json();
+  assert.deepEqual(body.items.map((i) => i.symbol), ['068270.KS']);
+});
+
+test('앱: supabase-js 는 정확한 버전으로 받는다', () => {
+  assert.match(read('index.html'), /unpkg\.com\/@supabase\/supabase-js@\d+\.\d+\.\d+\//);
+});
+
+test('앱: computeMine 원화 평가금액, 비중, 손익률', () => {
+  const html = read('index.html');
+  const src = html.slice(html.indexOf('function computeMine'), html.indexOf('function nameOf'));
+  const computeMine = new Function('isN', 'keyOf', src + 'return computeMine;')((x) => typeof x === 'number' && Number.isFinite(x), (x) => x.market + ':' + x.symbol);
+  const H = [{ market: 'US', symbol: 'AAPL', qty: 2, avg: 80 }, { market: 'KR', symbol: '005930', qty: 10, avg: 50000 }];
+  const items = [{ market: 'US', symbol: 'AAPL', px: { v: 100 } }, { market: 'KR', symbol: '005930', px: { v: 70000 } }];
+  const C = computeMine(H, { fx: { v: 1300 }, items });
+  assert.equal(C.total, 960000);
+  assert.deepEqual(C.rows.map((r) => r.w), [260000 / 960000, 700000 / 960000]);
+  assert.equal(C.tp, (2 * 20 * 1300 + 10 * 20000) / (2 * 80 * 1300 + 10 * 50000));
+  const noFx = computeMine(H, { items });
+  assert.equal(noFx.total, 700000);
+  assert.equal(noFx.unvalued, 1);
+  assert.equal(noFx.tp, null);
+  assert.equal(computeMine([{ ...H[1], avg: null }], { items }).tp, null);
 });

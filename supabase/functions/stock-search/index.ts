@@ -28,7 +28,6 @@ const KR_STOCKS: { symbol: string; name: string; aliases: string[] }[] = [
   { symbol: "247540.KQ", name: "에코프로비엠", aliases: [] },
   { symbol: "086520.KQ", name: "에코프로", aliases: [] },
   { symbol: "196170.KQ", name: "알테오젠", aliases: [] },
-  { symbol: "091990.KQ", name: "셀트리온헬스케어", aliases: [] },
 ];
 
 function searchKrStocks(query: string) {

@@ -12,7 +12,7 @@
 <link rel="apple-touch-icon" href="icon-192.png">
 <link rel="icon" type="image/png" href="icon-192.png">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.min.css">
-<script src="https://unpkg.com/@supabase/supabase-js@2"></script>
+<script src="https://unpkg.com/@supabase/supabase-js@2.120.0/dist/umd/supabase.js"></script>
 <script>
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 </script>
@@ -760,7 +760,7 @@ async function scScore(r, my) {
   const latest = P[P.length - 1], prev = P[P.length - 2], first = P[0];
   if (!latest) { paint(my, h + '<div class="panel"><div class="row"><span class="mu" style="font-size:var(--f2)">산출 결과가 없어요</span></div></div></div>'); return; }
   const R = x => x && isN(x.total) ? Math.round(x.total) : null;
-  const subs = [isN(R(prev)) ? `전일 ${R(prev)}` : '', P.length > 1 && isN(R(first)) ? `${P.length}일 전 ${R(first)}` : ''].filter(Boolean).join(' · ');
+  const subs = [isN(R(prev)) ? `전일 ${R(prev)}` : '', P.length > 1 && isN(R(first)) ? `${P.length - 1}거래일 전 ${R(first)}` : ''].filter(Boolean).join(' · ');
   h += `<div class="panel"><div class="row"><div><div class="c">${esc(dShort(latest.d))} 산출</div><div class="num" style="font-size:var(--f6);font-weight:700;letter-spacing:-.02em">${isN(R(latest)) ? R(latest) : '—'}<span class="mu" style="font-size:var(--f3);font-weight:400">/100</span></div><div class="mu" style="font-size:var(--f2)">${esc(subs)}</div></div>${spark(P.map(x => x.total))}</div>`;
   const excSub = isN(latest.exc_disp_pct) ? `현재 구성 3M ${ppv(latest.exc_disp_pct)}` + (latest.exc_status && latest.exc_status !== '5일 평균' ? ` · ${latest.exc_status}` : '') : '산출 보류';
   h += sbRow('분산', latest.s_div, 25, isN(latest.s_div) ? (isN(latest.max_w_pct) ? `최대 단일 종목 ${latest.max_w_pct.toFixed(1)}%` : '') : '산출 보류')
@@ -932,7 +932,9 @@ document.addEventListener('click', async e => {
   else if (a === 'del') {
     const i = Number(el.dataset.i);
     if (S.delArm !== i) { S.delArm = i; el.textContent = '삭제 확인'; setTimeout(() => { if (S.delArm === i) { S.delArm = null; if (el.isConnected) el.textContent = '삭제'; } }, 3000); return; }
-    S.delArm = null; const H = getHoldings(); H.splice(i, 1); toast(setHoldings(H) ? '삭제했어요' : '기기에 저장하지 못했어요'); route('state');
+    S.delArm = null; const H = getHoldings(); const [x] = H.splice(i, 1); const ok = setHoldings(H);
+    if (ok && x) callRpc('tikr_untrack_symbol', { p_market: x.market, p_symbol: x.symbol }).catch(() => {});
+    toast(ok ? '삭제했어요' : '기기에 저장하지 못했어요'); route('state');
   }
   else if (a === 'cfgsave') {
     const u = (document.getElementById('cu') || {}).value || ''; const k2 = (document.getElementById('ck') || {}).value || '';
