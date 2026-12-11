@@ -277,24 +277,6 @@ begin
   return n_rows;
 end $$;
 
--- 하루치 확정 산출(평가일 D): D+1 06:30 KST, 수집 완료 확인 뒤 1회. 미 D·한 D 확정 데이터로 두 시장 모두.
-create or replace function tikr_score.run_daily(p_d date, p_force boolean default false)
-returns int language plpgsql as $$
-begin
-  return tikr_score.compute_momentum('US', p_d, p_force) + tikr_score.compute_momentum('KR', p_d, p_force);
-end $$;
-
--- 빠진 평가일만 채우기(장애 뒤). 이미 확정된 날은 건드리지 않는다(멱등).
-create or replace function tikr_score.backfill_momentum(p_from date, p_to date)
-returns int language plpgsql as $$
-declare r record; n int := 0;
-begin
-  for r in select c.d from tikr_score.eval_calendar c where c.d between p_from and p_to order by c.d loop
-    n := n + tikr_score.run_daily(r.d);
-  end loop;
-  return n;
-end $$;
-
 -- 보관: 일봉·지수·환율 약 2년(1Y 창 + 여유), 모멘텀 원점수 250일.
 -- 250일 ≥ RPC 최대 60평가일 + 준비 5 + 표시 창 4(약 100 달력일)를 넉넉히 덮음 — 과거 조회·백필 여유 포함.
 create or replace function tikr_score.prune(p_today date default current_date)
@@ -706,25 +688,15 @@ language sql stable security definer set search_path = '' as $$
   end
 $$;
 
-create or replace function public.tikr_momentum_list_json(p_market text, p_d date default null, p_limit int default 20)
-returns jsonb
-language sql stable security definer set search_path = '' as $$
-  select coalesce(jsonb_agg(to_jsonb(s) order by s.display desc, s.symbol collate "C"), '[]'::jsonb)
-  from tikr_score.momentum_list(p_market, coalesce(p_d, (select max(m.d) from tikr_score.momentum_daily m where m.market = p_market)),
-                                least(greatest(coalesce(p_limit, 20), 1), 50)) s
-$$;
-
 -- 내부 스키마: 함수 기본 실행 권한(PUBLIC) 회수 — 앱 키로 계산 함수를 직접 부르지 못하게
 revoke all on schema tikr_score from public;
 revoke execute on all functions in schema tikr_score from public;
 revoke all on all tables in schema tikr_score from public;
 
 revoke all on function public.tikr_portfolio_score_json(jsonb, date, int) from public;
-revoke all on function public.tikr_momentum_list_json(text, date, int) from public;
 do $$
 begin
   if exists (select 1 from pg_roles where rolname = 'anon') then
     grant execute on function public.tikr_portfolio_score_json(jsonb, date, int) to anon, authenticated;
-    grant execute on function public.tikr_momentum_list_json(text, date, int) to anon, authenticated;
   end if;
 end $$;
