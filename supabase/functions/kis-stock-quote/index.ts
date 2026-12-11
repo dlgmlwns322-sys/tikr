@@ -1,72 +1,26 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { kisGet } from "../_shared/kis.ts";
+import { latestQuotes } from "../_shared/util.ts";
 
-const KIS_BASE_URL = Deno.env.get("KIS_BASE_URL") ?? "https://openapi.koreainvestment.com:9443";
-const KIS_APP_KEY = Deno.env.get("KIS_APP_KEY")!;
-const KIS_APP_SECRET = Deno.env.get("KIS_APP_SECRET")!;
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
-const CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
-
-async function getToken(): Promise<string> {
-  const res = await fetch(`${SUPABASE_URL}/functions/v1/kis-auth`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}` },
-  });
-  if (!res.ok) throw new Error(`kis-auth 호출 실패 (${res.status}): ${await res.text()}`);
-  const body = await res.json();
-  return body.access_token;
-}
-
-async function fetchStockPrice(token: string, code: string) {
-  const url = new URL(`${KIS_BASE_URL}/uapi/domestic-stock/v1/quotations/inquire-price`);
-  url.searchParams.set("FID_COND_MRKT_DIV_CODE", "J");
-  url.searchParams.set("FID_INPUT_ISCD", code);
-
-  const res = await fetch(url, {
-    headers: {
-      "content-type": "application/json",
-      authorization: `Bearer ${token}`,
-      appkey: KIS_APP_KEY,
-      appsecret: KIS_APP_SECRET,
-      tr_id: "FHKST01010100",
-      custtype: "P",
-    },
-  });
-  const body = await res.json();
-  if (!res.ok || body.rt_cd !== "0") {
-    throw new Error(`개별종목 시세 조회 실패 (${code}, ${res.status}): ${JSON.stringify(body)}`);
-  }
-  return body.output ?? {};
-}
-
 Deno.serve(async (req) => {
   if (req.headers.get("Authorization") !== `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`) return new Response("unauthorized", { status: 401 });
-  if (req.method === "OPTIONS") return new Response(null, { headers: CORS_HEADERS });
 
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
   const { data: watchlist, error } = await supabase.from("watchlist").select("symbol");
-  if (error) return Response.json({ error: error.message }, { status: 500, headers: CORS_HEADERS });
+  if (error) return Response.json({ error: error.message }, { status: 500 });
 
   const krSymbols = (watchlist ?? []).map((w) => w.symbol).filter((s) => /\.(KS|KQ)$/.test(s));
-  if (!krSymbols.length) {
-    return Response.json({ quotes: [] }, { headers: CORS_HEADERS });
-  }
+  if (!krSymbols.length) return Response.json({ quotes: [] });
 
-  const token = await getToken();
   const results = [];
-  let first = true;
   for (const symbol of krSymbols) {
-    if (!first) await new Promise((r) => setTimeout(r, 1100));
-    first = false;
-    const code = symbol.split(".")[0];
     try {
-      const out = await fetchStockPrice(token, code);
+      const out = (await kisGet("/uapi/domestic-stock/v1/quotations/inquire-price", "FHKST01010100",
+        { FID_COND_MRKT_DIV_CODE: "J", FID_INPUT_ISCD: symbol.split(".")[0] }, { gap: 1100 })).output ?? {};
       const isDown = out.prdy_vrss_sign === "4" || out.prdy_vrss_sign === "5";
       const rawChange = Math.abs(parseFloat(out.prdy_vrss ?? "0"));
       const rawPct = Math.abs(parseFloat(out.prdy_ctrt ?? "0"));
@@ -83,22 +37,10 @@ Deno.serve(async (req) => {
   }
 
   const ok = results.filter((r): r is { symbol: string; price: number; change: number; percent_change: number; fetched_at: string } => !("error" in r));
-
-  const lastRows = await Promise.all(
-    ok.map(async (r) => {
-      const { data } = await supabase
-        .from("quote_history")
-        .select("price")
-        .eq("symbol", r.symbol)
-        .order("fetched_at", { ascending: false })
-        .limit(1);
-      return { symbol: r.symbol, lastPrice: (data ?? [])[0]?.price };
-    }),
-  );
-  const lastPriceBySymbol = Object.fromEntries(lastRows.map((r) => [r.symbol, r.lastPrice]));
-  const inserts = ok.filter((r) => lastPriceBySymbol[r.symbol] === undefined || lastPriceBySymbol[r.symbol] !== r.price);
+  const last = await latestQuotes(supabase, ok.map((r) => r.symbol));
+  const inserts = ok.filter((r) => last[r.symbol]?.price !== r.price);
 
   if (inserts.length > 0) await supabase.from("quote_history").insert(inserts);
 
-  return Response.json({ quotes: results, inserted: inserts.length }, { headers: CORS_HEADERS });
+  return Response.json({ quotes: results, inserted: inserts.length });
 });

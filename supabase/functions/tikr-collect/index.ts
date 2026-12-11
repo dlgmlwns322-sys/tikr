@@ -1,16 +1,13 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 import * as L from "./logic.ts";
+import { kisGet } from "../_shared/kis.ts";
+import { addDays, isService, maskSecrets } from "../_shared/util.ts";
 
-
-const KIS = Deno.env.get("KIS_BASE_URL") ?? "https://openapi.koreainvestment.com:9443";
-const KIS_APP_KEY = Deno.env.get("KIS_APP_KEY")!;
-const KIS_APP_SECRET = Deno.env.get("KIS_APP_SECRET")!;
 const FINNHUB_API_KEY = Deno.env.get("FINNHUB_API_KEY")!;
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
 const BUDGET_MS = 110_000;
-const KIS_GAP_MS = 250;
 const FH_GAP_MS = 1_100;
 const LEASE = 8;
 const HISTORY_DAYS = 500;
@@ -46,40 +43,6 @@ async function rpc(name: string, args: Record<string, unknown>) {
   return data;
 }
 
-
-let kisToken: string | null = null;
-async function token(): Promise<string> {
-  if (kisToken) return kisToken;
-  const res = await fetch(`${SUPABASE_URL}/functions/v1/kis-auth`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}` },
-  });
-  if (!res.ok) throw new Error(`kis-auth 호출 실패 (${res.status})`);
-  kisToken = (await res.json()).access_token;
-  return kisToken!;
-}
-
-async function kisGet(path: string, trId: string, params: Record<string, string>): Promise<any> {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    await pace("kis", KIS_GAP_MS);
-    const url = new URL(KIS + path);
-    for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
-    const res = await fetch(url, {
-      headers: {
-        "content-type": "application/json", authorization: `Bearer ${await token()}`,
-        appkey: KIS_APP_KEY, appsecret: KIS_APP_SECRET, tr_id: trId, custtype: "P",
-      },
-    });
-    const body = await res.json().catch(() => null);
-    if (res.ok && body?.rt_cd === "0") return body;
-    if (body?.msg_cd !== "EGW00201" && res.status < 500) {
-      throw new Error(`KIS ${trId} ${res.status} ${body?.msg_cd ?? ""} ${body?.msg1 ?? ""}`.trim());
-    }
-    await sleep(1_000 * (attempt + 1));
-  }
-  throw new Error(`KIS ${trId} 재시도 초과`);
-}
-
 async function fhGet(path: string, params: Record<string, string>): Promise<any> {
   for (let attempt = 0; attempt < 2; attempt++) {
     await pace("fh", FH_GAP_MS);
@@ -104,7 +67,7 @@ async function usDaily(excd: string, symbol: string, from: string | null): Promi
     const bars = L.parseUsDaily(body.output2);
     for (const b of bars) out.set(b.d, b);
     if (!from || bars.length === 0 || bars[0].d <= from) break;
-    bymd = compact(L.addDays(bars[0].d, -1));
+    bymd = compact(addDays(bars[0].d, -1));
   }
   return [...out.values()].filter((b) => !from || b.d >= from).sort((a, b) => (a.d < b.d ? -1 : 1));
 }
@@ -112,13 +75,13 @@ async function usDaily(excd: string, symbol: string, from: string | null): Promi
 async function krDaily(code: string, from: string, to: string): Promise<L.Bar[]> {
   const out = new Map<string, L.Bar>();
   for (let end = to; end >= from;) {
-    const start = L.addDays(end, -119) < from ? from : L.addDays(end, -119);
+    const start = addDays(end, -119) < from ? from : addDays(end, -119);
     const body = await kisGet("/uapi/domestic-stock/v1/quotations/inquire-daily-itemchartprice", "FHKST03010100", {
       FID_COND_MRKT_DIV_CODE: "J", FID_INPUT_ISCD: code, FID_INPUT_DATE_1: compact(start),
       FID_INPUT_DATE_2: compact(end), FID_PERIOD_DIV_CODE: "D", FID_ORG_ADJ_PRC: "0",
     });
     for (const b of L.parseKrDaily(body.output2)) out.set(b.d, b);
-    end = L.addDays(start, -1);
+    end = addDays(start, -1);
   }
   return [...out.values()].sort((a, b) => (a.d < b.d ? -1 : 1));
 }
@@ -186,14 +149,14 @@ async function ingestPx(market: L.Market, symbol: string, bars: L.Bar[],
 
 async function handlePx(t: Task, ctx: Ctx): Promise<Outcome> {
   if (t.symbol.startsWith("#")) return await handleSeries(t, ctx);
-  const full = t.note === "full" || ctx.job === "backfill" || !t.last_d || t.last_d < L.addDays(ctx.d, -110);
+  const full = t.note === "full" || ctx.job === "backfill" || !t.last_d || t.last_d < addDays(ctx.d, -110);
   const today = L.zoned(ctx.now, t.market === "US" ? "America/New_York" : "Asia/Seoul").date;
-  const fullFrom = ctx.from ?? L.addDays(today, -HISTORY_DAYS);
+  const fullFrom = ctx.from ?? addDays(today, -HISTORY_DAYS);
   const fetchBars = async (all: boolean, excd: string | null) =>
     L.dropIncomplete(
       t.market === "US"
         ? await usDaily(excd!, t.symbol, all ? fullFrom : null)
-        : await krDaily(t.symbol, all ? fullFrom : L.addDays(ctx.d, -120), today),
+        : await krDaily(t.symbol, all ? fullFrom : addDays(ctx.d, -120), today),
       ctx.now, t.market);
 
   let excd = t.excd;
@@ -281,7 +244,7 @@ async function runPhase(job: string, d: string, ctx: Ctx, handle: (t: Task, c: C
       try {
         out = await handle(t, c);
       } catch (e) {
-        const msg = L.maskSecrets(String((e as Error).message ?? e)).slice(0, 200);
+        const msg = maskSecrets(String((e as Error).message ?? e)).slice(0, 200);
         if (ctx.errors.length < 5) ctx.errors.push(`${job} ${t.symbol}: ${msg}`);
         out = [t.tries >= 3 ? "failed" : "retry", msg];
       }
@@ -294,9 +257,7 @@ async function runPhase(job: string, d: string, ctx: Ctx, handle: (t: Task, c: C
 }
 
 Deno.serve(async (req) => {
-  if (L.bearerRole(req.headers.get("Authorization")) !== "service_role") {
-    return Response.json({ error: "forbidden" }, { status: 403 });
-  }
+  if (!isService(req)) return Response.json({ error: "forbidden" }, { status: 403 });
   const t0 = Date.now();
   const timeLeft = () => BUDGET_MS - (Date.now() - t0);
   const body = await req.json().catch(() => ({}));
@@ -343,7 +304,7 @@ Deno.serve(async (req) => {
       return Response.json({ error: "job은 kr·us·fund·backfill 중 하나" }, { status: 400 });
     }
   } catch (e) {
-    ctx.errors.push(L.maskSecrets(String((e as Error).message ?? e)).slice(0, 200));
+    ctx.errors.push(maskSecrets(String((e as Error).message ?? e)).slice(0, 200));
   }
 
   const summary = { job, d, ms: Date.now() - t0, ...stats, confirm, errors: ctx.errors };

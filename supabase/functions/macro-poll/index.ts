@@ -1,3 +1,5 @@
+import { isService } from "../_shared/util.ts";
+
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
@@ -27,7 +29,7 @@ function isUpbitSlot(minute: number): boolean {
 }
 
 Deno.serve(async (req) => {
-  try { if (JSON.parse(atob((req.headers.get("Authorization") ?? "").split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).role !== "service_role") throw 0; } catch { return new Response("unauthorized", { status: 401 }); }
+  if (!isService(req)) return new Response("unauthorized", { status: 401 });
   const startMinute = new Date().getUTCMinutes();
   const results = [];
   if (krMarketOpen()) results.push(await call("kis-stock-quote"));

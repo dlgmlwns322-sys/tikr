@@ -1,21 +1,11 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { latestQuotes } from "../_shared/util.ts";
 
 const FINNHUB_API_KEY = Deno.env.get("FINNHUB_API_KEY")!;
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
-interface FinnhubQuote {
-  c: number;
-  d: number;
-  dp: number;
-  h: number;
-  l: number;
-  o: number;
-  pc: number;
-  t: number;
-}
-
-async function fetchQuote(symbol: string): Promise<FinnhubQuote> {
+async function fetchQuote(symbol: string): Promise<{ c: number; d: number; dp: number }> {
   const res = await fetch(
     `https://finnhub.io/api/v1/quote?symbol=${symbol}&token=${FINNHUB_API_KEY}`,
   );
@@ -56,22 +46,10 @@ Deno.serve(async (req) => {
   const quotes = (await Promise.allSettled(symbols.map(async (symbol) => ({ symbol, quote: await fetchQuote(symbol) }))))
     .flatMap((r) => r.status === "fulfilled" ? [r.value] : []);
 
-  const lastRows = await Promise.all(
-    symbols.map(async (symbol) => {
-      const { data } = await supabase
-        .from("quote_history")
-        .select("price")
-        .eq("symbol", symbol)
-        .order("fetched_at", { ascending: false })
-        .limit(1);
-      return { symbol, lastPrice: (data ?? [])[0]?.price };
-    }),
-  );
-  const lastPriceBySymbol = Object.fromEntries(lastRows.map((r) => [r.symbol, r.lastPrice]));
-
+  const last = await latestQuotes(supabase, quotes.map((q) => q.symbol));
   const now = new Date().toISOString();
   const inserts = quotes
-    .filter(({ symbol, quote }) => lastPriceBySymbol[symbol] === undefined || lastPriceBySymbol[symbol] !== quote.c)
+    .filter(({ symbol, quote }) => last[symbol]?.price !== quote.c)
     .map(({ symbol, quote }) => ({
       symbol,
       price: quote.c,

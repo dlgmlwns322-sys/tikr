@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { stripTypeScriptTypes } from 'node:module';
+import * as U from '../supabase/functions/_shared/util.ts';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (path) => readFileSync(join(root, path), 'utf8');
@@ -51,14 +52,14 @@ test('앱: 보유·관심 목록 60개·포트폴리오 점수 30평가일 상�
 // Edge Function 소스를 jsr import 없이 실행해 Deno.serve 핸들러를 꺼낸다. Date·fetch·createClient는 주입한 가짜로 대체.
 // now는 고정 시각 문자열 또는 현재 시각을 돌려주는 함수(실행 중 시간 경과 흉내).
 function loadHandler(path, { now, createClient, fetch }) {
-  const js = stripTypeScriptTypes(read(path).replace(/^import .*$/m, ''));
+  const js = stripTypeScriptTypes(read(path).replace(/^import .*$/gm, ''));
   let handler;
   const clock = typeof now === 'function' ? now : () => now;
   class FakeDate extends Date {
     constructor(...args) { super(...(args.length ? args : [clock()])); }
   }
   const Deno = { env: { get: () => 'x' }, serve: (fn) => { handler = fn; } };
-  new Function('Deno', 'createClient', 'fetch', 'Date', js)(Deno, createClient, fetch, FakeDate);
+  new Function('Deno', 'createClient', 'fetch', 'Date', ...Object.keys(U), js)(Deno, createClient, fetch, FakeDate, ...Object.values(U));
   return (req = SERVICE_REQ()) => handler(req);
 }
 

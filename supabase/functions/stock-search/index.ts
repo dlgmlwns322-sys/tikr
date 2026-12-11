@@ -87,16 +87,11 @@ function searchUsStocksKr(query: string) {
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS_HEADERS });
 
-  const { query, market } = await req.json().catch(() => ({}));
+  const { query } = await req.json().catch(() => ({}));
   if (!query) {
     return Response.json({ error: "query is required" }, { status: 400, headers: CORS_HEADERS });
   }
 
-  if (market === "kr") {
-    return Response.json({ items: searchKrStocks(query).slice(0, 10) }, { headers: CORS_HEADERS });
-  }
-
-  const krAliasItems = market === "us" ? [] : searchKrStocks(query);
   const usAliasItems = searchUsStocksKr(query);
 
   const url = new URL("https://finnhub.io/api/v1/search");
@@ -117,9 +112,7 @@ Deno.serve(async (req) => {
   const aliasSymbols = new Set(usAliasItems.map((i) => i.symbol));
   const dedupedFinnhub = finnhubItems.filter((i: { symbol: string }) => !aliasSymbols.has(i.symbol));
 
-  const items = market === "us"
-    ? [...usAliasItems, ...dedupedFinnhub]
-    : [...krAliasItems, ...usAliasItems, ...dedupedFinnhub];
+  const items = [...searchKrStocks(query), ...usAliasItems, ...dedupedFinnhub];
 
   return Response.json({ items: items.slice(0, 10) }, { headers: CORS_HEADERS });
 });

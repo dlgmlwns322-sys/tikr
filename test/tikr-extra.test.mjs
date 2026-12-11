@@ -1,39 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
-import { stripTypeScriptTypes } from 'node:module';
-
-// tikr-extra 순수 로직(logic.ts)을 타입만 지워 그대로 불러온다.
-const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const js = stripTypeScriptTypes(readFileSync(join(root, 'supabase/functions/tikr-extra/logic.ts'), 'utf8'));
-const L = await import('data:text/javascript;base64,' + Buffer.from(js).toString('base64'));
+import * as L from '../supabase/functions/tikr-extra/logic.ts';
+import * as U from '../supabase/functions/_shared/util.ts';
 
 const jwt = (payload) => 'x.' + Buffer.from(JSON.stringify(payload)).toString('base64url') + '.y';
 
 test('bearerRole: service_role만 통과, 깨진 토큰은 null', () => {
-  assert.equal(L.bearerRole('Bearer ' + jwt({ role: 'service_role' })), 'service_role');
-  assert.equal(L.bearerRole('Bearer ' + jwt({ role: 'anon' })), 'anon');
-  assert.equal(L.bearerRole(null), null);
-  assert.equal(L.bearerRole('Bearer abc'), null);
-  assert.equal(L.bearerRole('Bearer x.@@@.y'), null);
+  assert.equal(U.bearerRole('Bearer ' + jwt({ role: 'service_role' })), 'service_role');
+  assert.equal(U.bearerRole('Bearer ' + jwt({ role: 'anon' })), 'anon');
+  assert.equal(U.bearerRole(null), null);
+  assert.equal(U.bearerRole('Bearer abc'), null);
+  assert.equal(U.bearerRole('Bearer x.@@@.y'), null);
 });
 
 test('maskSecrets: FRED api_key·Finnhub token 가림', () => {
   const m = 'error sending request for url (https://api.stlouisfed.org/fred/series/observations?series_id=VIXCLS&api_key=abcd1234&file_type=json)';
-  const out = L.maskSecrets(m);
+  const out = U.maskSecrets(m);
   assert.ok(!out.includes('abcd1234'));
   assert.ok(out.includes('api_key=***&file_type=json'));
-  assert.equal(L.maskSecrets('x?token=k9)'), 'x?token=***)');
-  assert.equal(L.maskSecrets('KIS CTPF1702R 재시도 초과'), 'KIS CTPF1702R 재시도 초과');
+  assert.equal(U.maskSecrets('x?token=k9)'), 'x?token=***)');
+  assert.equal(U.maskSecrets('https://finnhub.io/api/v1/quote?token=k1&symbol=A'), 'https://finnhub.io/api/v1/quote?token=***&symbol=A');
+  assert.equal(U.maskSecrets('KIS CTPF1702R 재시도 초과'), 'KIS CTPF1702R 재시도 초과');
 });
 
 test('vixStart: 마지막 저장일 10일 전, 없으면 400일 전', () => {
   assert.equal(L.vixStart('2026-09-30', '2026-10-01'), '2026-09-20');
   assert.equal(L.vixStart(null, '2026-10-01'), '2025-08-27');
   assert.equal(L.vixStart('bad', '2026-10-01'), '2025-08-27');
-  assert.equal(L.addDays('2026-03-01', -1), '2026-02-28');
+  assert.equal(U.addDays('2026-03-01', -1), '2026-02-28');
 });
 
 test('parseFred: 값 "."·비숫자·0·음수·날짜 이상 버림', () => {

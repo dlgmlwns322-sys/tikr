@@ -1,31 +1,11 @@
 
-export function bearerRole(auth: string | null): string | null {
-  const part = (auth ?? "").replace(/^Bearer\s+/i, "").split(".")[1];
-  if (!part) return null;
-  try {
-    const b64 = part.replace(/-/g, "+").replace(/_/g, "/");
-    const role = JSON.parse(atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4)))?.role;
-    return typeof role === "string" ? role : null;
-  } catch {
-    return null;
-  }
-}
-
-export function maskSecrets(msg: string): string {
-  return msg.replace(/([?&](?:api_key|token)=)[^&\s)"']+/gi, "$1***");
-}
+import { addDays } from "../_shared/util.ts";
 
 export const START_MIN_MS = 25_000;
 export const SAVE_RESERVE_MS = 15_000;
 export function reqTimeout(left: number, cap = 10_000): number {
   if (!Number.isFinite(left)) return 2_000;
   return Math.max(2_000, Math.min(cap, left - SAVE_RESERVE_MS));
-}
-
-export function addDays(d: string, n: number): string {
-  const t = new Date(d + "T00:00:00Z");
-  t.setUTCDate(t.getUTCDate() + n);
-  return t.toISOString().slice(0, 10);
 }
 
 export function vixStart(last: string | null, today: string): string {

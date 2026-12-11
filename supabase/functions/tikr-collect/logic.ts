@@ -1,10 +1,8 @@
+import { addDays } from "../_shared/util.ts";
 
 export type Market = "US" | "KR";
 export type Bar = { d: string; close: number; volume: number | null; amount: number | null };
 export type Point = { d: string; v: number };
-
-const DAY = 86_400_000;
-
 
 const TZ: Record<Market, string> = { US: "America/New_York", KR: "Asia/Seoul" };
 const READY_MIN: Record<Market, number> = { US: 16 * 60 + 30, KR: 16 * 60 };
@@ -18,10 +16,6 @@ export function zoned(now: Date, tz: string): { date: string; minutes: number; w
   );
   const weekday = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].indexOf(p.weekday);
   return { date: `${p.year}-${p.month}-${p.day}`, minutes: +p.hour * 60 + +p.minute, weekday };
-}
-
-export function addDays(d: string, n: number): string {
-  return new Date(Date.parse(d + "T00:00:00Z") + n * DAY).toISOString().slice(0, 10);
 }
 
 function weekdayOf(d: string): number {
@@ -43,22 +37,6 @@ export function lastSession(now: Date, market: Market): string {
 export function dropIncomplete<T extends { d: string }>(rows: T[], now: Date, market: Market): T[] {
   const z = zoned(now, TZ[market]);
   return rows.filter((r) => r.d < z.date || (r.d === z.date && z.minutes >= READY_MIN[market]));
-}
-
-export function bearerRole(auth: string | null): string | null {
-  const part = (auth ?? "").replace(/^Bearer\s+/i, "").split(".")[1];
-  if (!part) return null;
-  try {
-    const b64 = part.replace(/-/g, "+").replace(/_/g, "/");
-    const role = JSON.parse(atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4)))?.role;
-    return typeof role === "string" ? role : null;
-  } catch {
-    return null;
-  }
-}
-
-export function maskSecrets(msg: string): string {
-  return msg.replace(/([?&]token=)[^&\s)"']+/gi, "$1***");
 }
 
 export const kisUsSymbol = (s: string) => s.replace(/\./g, "/");

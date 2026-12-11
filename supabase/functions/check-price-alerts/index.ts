@@ -1,4 +1,5 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { isService, latestQuotes } from "../_shared/util.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -55,7 +56,7 @@ function isFresh(symbol: string, kind: string, fetchedAt: string, now: Date): bo
 }
 
 Deno.serve(async (req) => {
-  try { if (JSON.parse(atob((req.headers.get("Authorization") ?? "").split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).role !== "service_role") throw 0; } catch { return new Response("unauthorized", { status: 401 }); }
+  if (!isService(req)) return new Response("unauthorized", { status: 401 });
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
   await fetch(`${SUPABASE_URL}/functions/v1/finnhub-quote`, {
@@ -70,31 +71,7 @@ Deno.serve(async (req) => {
   if (error) return Response.json({ error: error.message }, { status: 500 });
   if (!alerts || alerts.length === 0) return Response.json({ checked: 0, fired: [] });
 
-  const symbols = [...new Set(alerts.map((a) => a.symbol))];
-
-  const latestBySymbol: Record<string, { price: number; percent_change: number; fetched_at: string }> = {};
-  const { data: recent } = await supabase
-    .from("quote_history")
-    .select("symbol, price, percent_change, fetched_at")
-    .in("symbol", symbols)
-    .order("fetched_at", { ascending: false })
-    .limit(symbols.length * 2);
-  for (const row of recent ?? []) {
-    if (!latestBySymbol[row.symbol]) {
-      latestBySymbol[row.symbol] = { price: row.price, percent_change: row.percent_change, fetched_at: row.fetched_at };
-    }
-  }
-  await Promise.all(
-    symbols.filter((symbol) => !latestBySymbol[symbol]).map(async (symbol) => {
-      const { data } = await supabase
-        .from("quote_history")
-        .select("price, percent_change, fetched_at")
-        .eq("symbol", symbol)
-        .order("fetched_at", { ascending: false })
-        .limit(1);
-      if (data && data[0]) latestBySymbol[symbol] = data[0];
-    }),
-  );
+  const latestBySymbol = await latestQuotes(supabase, [...new Set(alerts.map((a) => a.symbol))]);
 
   const now = new Date();
   const fired: string[] = [];
