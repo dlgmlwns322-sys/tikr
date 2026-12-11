@@ -11,13 +11,10 @@ function isoCompact(d: Date): string {
 Deno.serve(async (req) => {
   try { if (JSON.parse(atob((req.headers.get("Authorization") ?? "").split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).role !== "service_role") throw 0; } catch { return new Response("unauthorized", { status: 401 }); }
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
-  const { days } = await req.json().catch(() => ({}));
 
   const to = new Date();
-  const from = new Date(to.getTime() - (days ?? 14) * 24 * 60 * 60 * 1000);
-
-  const endIdx = days ? 400 : 20;
-  const url = `https://ecos.bok.or.kr/api/StatisticSearch/${ECOS_API_KEY}/json/kr/1/${endIdx}/817Y002/D/${isoCompact(from)}/${isoCompact(to)}/010200000`;
+  const from = new Date(to.getTime() - 14 * 24 * 60 * 60 * 1000);
+  const url = `https://ecos.bok.or.kr/api/StatisticSearch/${ECOS_API_KEY}/json/kr/1/20/817Y002/D/${isoCompact(from)}/${isoCompact(to)}/010200000`;
   const res = await fetch(url);
   if (!res.ok) {
     return Response.json({ error: await res.text() }, { status: res.status });
@@ -31,23 +28,6 @@ Deno.serve(async (req) => {
   const rows = (body.StatisticSearch?.row ?? []).sort((a: any, b: any) => a.TIME.localeCompare(b.TIME));
   if (!rows.length) {
     return Response.json({ error: "데이터 없음" }, { status: 404 });
-  }
-
-  if (days) {
-    const inserts = [];
-    for (let i = 0; i < rows.length; i++) {
-      const cur = parseFloat(rows[i].DATA_VALUE);
-      const prev = i > 0 ? parseFloat(rows[i - 1].DATA_VALUE) : null;
-      const change = prev != null ? cur - prev : null;
-      const percentChange = prev ? (change! / prev) * 100 : null;
-      const d = rows[i].TIME;
-      const isoDate = `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}T06:00:00.000Z`;
-      inserts.push({ symbol: "KR_BOND_3Y", price: cur, change, percent_change: percentChange, fetched_at: isoDate });
-    }
-    const exactTimestamps = inserts.map((i) => i.fetched_at);
-    await supabase.from("quote_history").delete().eq("symbol", "KR_BOND_3Y").in("fetched_at", exactTimestamps);
-    await supabase.from("quote_history").insert(inserts);
-    return Response.json({ inserted: inserts.length, range: { from: isoCompact(from), to: isoCompact(to) } });
   }
 
   const latest = rows[rows.length - 1];

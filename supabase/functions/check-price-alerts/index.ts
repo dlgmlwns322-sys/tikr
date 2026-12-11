@@ -44,7 +44,7 @@ async function revert(run: () => PromiseLike<{ error: unknown }>): Promise<boole
   return false;
 }
 
-const DAILY_SYMBOLS = ["KR_BOND_3Y", "US_BOND_10Y", "XAUUSD", "BRENT_CRUDE"];
+const DAILY_SYMBOLS = ["KR_BOND_3Y", "US_BOND_10Y", "XAUUSD"];
 function isFresh(symbol: string, kind: string, fetchedAt: string, now: Date): boolean {
   const t = new Date(fetchedAt);
   if (!Number.isFinite(t.getTime())) return false;

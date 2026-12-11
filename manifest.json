@@ -1,7 +1,7 @@
 {
   "name": "티커",
   "short_name": "티커",
-  "description": "관심 종목·시장 한눈에 (시세·AI 코멘트·알림)",
+  "description": "관심 종목, 시장 한눈에 (시세, 알림)",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

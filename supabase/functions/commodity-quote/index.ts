@@ -1,21 +1,13 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const GOLDAPI_KEY = Deno.env.get("GOLDAPI_KEY")!;
-const OILPRICEAPI_KEY = Deno.env.get("OILPRICEAPI_KEY")!;
-const ALPHAVANTAGE_API_KEY = Deno.env.get("ALPHAVANTAGE_API_KEY")!;
-const FRED_API_KEY = Deno.env.get("FRED_API_KEY")!;
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
-interface Quote {
-  symbol: string;
-  price: number;
-  change: number | null;
-  percent_change: number | null;
-  fetched_at: string;
-}
+Deno.serve(async (req) => {
+  try { if (JSON.parse(atob((req.headers.get("Authorization") ?? "").split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).role !== "service_role") throw 0; } catch { return new Response("unauthorized", { status: 401 }); }
+  const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
-async function fetchGold(): Promise<Quote> {
   const res = await fetch("https://www.goldapi.io/api/XAU/USD", {
     headers: { "x-access-token": GOLDAPI_KEY },
   });
@@ -23,97 +15,15 @@ async function fetchGold(): Promise<Quote> {
     throw new Error(`GoldAPI 조회 실패 (${res.status}): ${await res.text()}`);
   }
   const body = await res.json();
-  return {
+  const gold = {
     symbol: "XAUUSD",
     price: body.price,
     change: body.ch ?? null,
     percent_change: body.chp ?? null,
     fetched_at: new Date((body.timestamp ?? Date.now() / 1000) * 1000).toISOString(),
   };
-}
 
-async function fetchOil(): Promise<Quote> {
-  const res = await fetch("https://api.oilpriceapi.com/v1/prices/latest", {
-    headers: { Authorization: `Token ${OILPRICEAPI_KEY}` },
-  });
-  if (!res.ok) {
-    throw new Error(`OilPriceAPI 조회 실패 (${res.status}): ${await res.text()}`);
-  }
-  const body = await res.json();
-  const data = body.data ?? body;
-  return {
-    symbol: "BRENT_CRUDE",
-    price: data.price,
-    change: null,
-    percent_change: null,
-    fetched_at: data.created_at ?? new Date().toISOString(),
-  };
-}
+  await supabase.from("quote_history").insert([gold]);
 
-async function backfillGold(days: number) {
-  const res = await fetch(
-    `https://www.alphavantage.co/query?function=GOLD_SILVER_HISTORY&symbol=XAU&interval=daily&apikey=${ALPHAVANTAGE_API_KEY}`,
-  );
-  if (!res.ok) return [];
-  const body = await res.json();
-  const rows = (body.data ?? []) as { date: string; price: string }[];
-  if (!rows.length) return [];
-  const sorted = rows.slice().reverse().slice(-days);
-  const withChange = [];
-  for (let i = 0; i < sorted.length; i++) {
-    const cur = parseFloat(sorted[i].price);
-    const prev = i > 0 ? parseFloat(sorted[i - 1].price) : null;
-    const change = prev != null ? cur - prev : null;
-    const percentChange = prev ? (change! / prev) * 100 : null;
-    withChange.push({ symbol: "XAUUSD", price: cur, change, percent_change: percentChange, fetched_at: `${sorted[i].date}T18:00:00.000Z` });
-  }
-  return withChange;
-}
-
-async function backfillOil(days: number) {
-  const url = new URL("https://api.stlouisfed.org/fred/series/observations");
-  url.searchParams.set("series_id", "DCOILBRENTEU");
-  url.searchParams.set("api_key", FRED_API_KEY);
-  url.searchParams.set("file_type", "json");
-  url.searchParams.set("sort_order", "desc");
-  url.searchParams.set("limit", String(Math.min(days + 50, 5000)));
-  const res = await fetch(url);
-  if (!res.ok) return [];
-  const body = await res.json();
-  const valid = (body.observations ?? []).filter((o: any) => o.value !== ".");
-  if (!valid.length) return [];
-  const sorted = valid.slice().reverse().slice(-days);
-  const withChange = [];
-  for (let i = 0; i < sorted.length; i++) {
-    const cur = parseFloat(sorted[i].value);
-    const prev = i > 0 ? parseFloat(sorted[i - 1].value) : null;
-    const change = prev != null ? cur - prev : null;
-    const percentChange = prev ? (change! / prev) * 100 : null;
-    withChange.push({ symbol: "BRENT_CRUDE", price: cur, change, percent_change: percentChange, fetched_at: `${sorted[i].date}T21:00:00.000Z` });
-  }
-  return withChange;
-}
-
-Deno.serve(async (req) => {
-  try { if (JSON.parse(atob((req.headers.get("Authorization") ?? "").split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).role !== "service_role") throw 0; } catch { return new Response("unauthorized", { status: 401 }); }
-  const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
-  const { days } = await req.json().catch(() => ({}));
-
-  if (days) {
-    const [goldRows, oilRows] = await Promise.all([backfillGold(days), backfillOil(days)]);
-    const inserts = [...goldRows, ...oilRows];
-    for (const symbol of ["XAUUSD", "BRENT_CRUDE"]) {
-      const timestamps = inserts.filter((r) => r.symbol === symbol).map((r) => r.fetched_at);
-      if (timestamps.length) await supabase.from("quote_history").delete().eq("symbol", symbol).in("fetched_at", timestamps);
-    }
-    if (inserts.length) await supabase.from("quote_history").insert(inserts);
-    return Response.json({ inserted: inserts.length, gold: goldRows.length, oil: oilRows.length });
-  }
-
-  const [gold, oil] = await Promise.all([fetchGold(), fetchOil()]);
-  const results = [gold, oil];
-
-  await supabase.from("quote_history").insert(results);
-
-  return Response.json({ quotes: results });
+  return Response.json({ quotes: [gold] });
 });

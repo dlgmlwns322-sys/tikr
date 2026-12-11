@@ -217,10 +217,9 @@ test('macro-poll은 하위 함수 body를 싣지 않고 path·ok·status 요약�
   assert.match(src, /return \{ path, ok: res\.ok, status: res\.status \};/);
 
   const fetch = async () => new Response(JSON.stringify({ huge: 'x'.repeat(5000) }));
-  // 2026-09-23(수) 10:00 KST(한국장 열림) + 분 % 15 === 0 → 4개 하위 함수 모두 호출
   const handler = loadHandler('supabase/functions/macro-poll/index.ts', { now: KR_OPEN, createClient: null, fetch });
   const body = await (await handler()).json();
-  assert.deepEqual(body.results.map((r) => r.path), ['kis-index', 'kis-stock-quote', 'forex-quote', 'upbit-quote']);
+  assert.deepEqual(body.results.map((r) => r.path), ['kis-stock-quote', 'upbit-quote']);
   for (const r of body.results) assert.deepEqual(Object.keys(r).sort(), ['ok', 'path', 'status']);
   assert.ok(JSON.stringify(body).length < 300);
 });
@@ -240,7 +239,6 @@ async function runMacro(startIso, advance = 0) {
 }
 
 test('macro-poll: 업비트는 시작분 % 15 < 5 슬롯에서만 호출한다 (크론 1~4분 지연 허용)', async () => {
-  // 주말 12:MM KST(=03:MM UTC) — KIS 건너뜀, 환율 + (슬롯이면) 업비트
   for (const m of [0, 1, 4, 15, 16, 34, 49]) {
     const called = await runMacro(`2026-09-26T03:${String(m).padStart(2, '0')}:00Z`);
     assert.ok(called.includes('upbit-quote'), `${m}분 통과해야 함`);
@@ -252,10 +250,8 @@ test('macro-poll: 업비트는 시작분 % 15 < 5 슬롯에서만 호출한다 (
 });
 
 test('macro-poll: 선행 호출이 분을 넘겨도 함수 시작분 기준으로 판정한다', async () => {
-  // 한국장 10:04 시작 → KIS·환율 3회 호출 동안 분당 1분씩 흘러 10:07 → 시작분 4 기준으로 통과
   const late = await runMacro('2026-09-23T01:04:00Z', 60000);
-  assert.deepEqual(late, ['kis-index', 'kis-stock-quote', 'forex-quote', 'upbit-quote']);
-  // 09:59 시작 → 선행 호출 뒤 10:02가 돼도 시작분 59(슬롯 밖) 기준으로 불통과
+  assert.deepEqual(late, ['kis-stock-quote', 'upbit-quote']);
   const early = await runMacro('2026-09-23T00:59:00Z', 60000);
   assert.ok(!early.includes('upbit-quote'));
 });
