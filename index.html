@@ -79,7 +79,7 @@ body[data-detail] #app{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
 .track{position:relative;height:6px;border-radius:3px;background:#EDF0F5;margin-top:8px}.track i{position:absolute}
 .track .fill{top:0;height:6px;border-radius:3px;opacity:.3}.track .o,.track .d{top:50%;width:12px;height:12px;border-radius:50%;transform:translate(-50%,-50%)}
 .track .o{background:#fff;border:2px solid}.track .d{border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.08)}
-.flag{font-size:var(--f1);color:var(--warn);background:var(--warn-bg);border-radius:6px;padding:6px 10px;margin-top:10px}
+.flag{font-size:var(--f1);color:var(--warn);background:var(--warn-bg);border-radius:6px;padding:6px 10px;margin-top:10px;word-break:keep-all}
 /* 점수 막대 행 */
 .sb{display:grid;grid-template-columns:132px 1fr 60px;gap:12px;align-items:center;padding:12px 14px;border-top:1px solid var(--div)}.sb:first-child{border-top:0}
 .sb .n{font-size:var(--f2)}.sb .n small{display:block;font-size:var(--f1);color:var(--t2);margin-top:2px}.sb .sbar{height:6px;border-radius:3px;background:#EDF0F5;overflow:hidden}.sb .sbar i{display:block;height:6px;background:var(--acc);border-radius:3px}
@@ -96,7 +96,6 @@ body[data-detail] #app{padding-bottom:calc(24px + env(safe-area-inset-bottom))}
 .rk .s{font-size:var(--f1);margin-top:2px}.rk .r{text-align:right}.rk .sc{font-size:var(--f4);font-weight:700}
 .tag{font-size:var(--f1);font-weight:700;border-radius:6px;padding:1px 6px;margin-left:6px;vertical-align:1px}.tag.i{color:var(--acc);background:var(--acc-bg)}.tag.w{color:var(--warn);background:var(--warn-bg)}
 .note{font-size:var(--f1);color:var(--t3);line-height:1.6;margin-top:12px;word-break:keep-all}
-.flag{word-break:keep-all}
 .g2.sum{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}
 #usb .panel{margin-top:8px}
 .btn{display:block;width:100%;text-align:center;font-size:var(--f3);font-weight:700;color:var(--acc);padding:12px;background:none;border:0;cursor:pointer}
@@ -165,9 +164,8 @@ const store = {
 const CFG = (() => { const c = store.get('sa_cfg', {}); return c && typeof c === 'object' ? c : {}; })();
 const SB_URL = CFG.url || DEFAULT_URL;
 const SB_KEY = CFG.key || DEFAULT_KEY;
-const MOCK = new URLSearchParams(location.search).get('mock');
 let sb = null;
-try { if (!MOCK && typeof supabase !== 'undefined') sb = supabase.createClient(SB_URL, SB_KEY); } catch (e) { sb = null; }
+try { if (typeof supabase !== 'undefined') sb = supabase.createClient(SB_URL, SB_KEY); } catch (e) { sb = null; }
 
 const MINUS = '−';
 const isN = x => typeof x === 'number' && Number.isFinite(x);
@@ -220,8 +218,8 @@ async function cached(key, ttl, fn) {
   catch (e) { if (CACHE.get(key) === entry) CACHE.delete(key); throw e; }
 }
 const peek = key => { const c = CACHE.get(key); return c && 'v' in c ? c.v : undefined; };
+const discPeek = m => peek(`rpc:tikr_discover_json:${JSON.stringify({ p_market: m })}`);
 async function callRpc(fn, args) {
-  if (MOCK) return mockRpc(fn, args);
   if (!sb) throw new Error('연결 실패');
   const { data, error } = await sb.rpc(fn, args);
   if (error) throw new Error(error.message || 'RPC 오류');
@@ -236,7 +234,6 @@ function rpc(fn, args, tag = 'rpc') {
   });
 }
 async function fnPost(name, body) {
-  if (MOCK) return mockFn(name, body);
   const r = await fetch(`${SB_URL}/functions/v1/${name}`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + SB_KEY }, body: JSON.stringify(body) });
   if (!r.ok) throw new Error(String(r.status));
   return r.json();
@@ -249,7 +246,6 @@ function wlParse(w) {
 }
 function watchlist() {
   return cached('mine:wl', TTL, async () => {
-    if (MOCK) return (store.get('tikr_mock_wl', null) || [{ symbol: 'GEV', market: 'nasdaq' }]).map(wlParse);
     if (!sb) throw new Error('연결 실패');
     const { data, error } = await sb.from('watchlist').select('symbol,market,sort_order').order('sort_order', { ascending: true });
     if (error) throw new Error(error.message);
@@ -469,13 +465,13 @@ async function scHome(r, my, reason) {
   if (paint(my, h) && reason !== 'state') afterMain(my, 'home');
 }
 
+const MOM = [['p3x', 40, '3M 초과수익'], ['p1x', 25, '1M 초과수익'], ['py', 15, '1Y 수익률'], ['pv_eff', 20, '거래대금 비중']];
 function keyReason(x) {
-  const c = [['p3x', 0.40, () => ['3M 초과 ' + ppt(x.r3x), x.r3x]], ['p1x', 0.25, () => ['1M 초과 ' + ppt(x.r1x), x.r1x]], ['py', 0.15, () => ['1Y ' + pct(x.y), x.y]],
-    ['pv_eff', 0.20, () => [isN(x.v) ? '거래대금 ' + x.v.toFixed(1) + '배' : '', isN(x.v) ? x.v - 1 : null]]];
-  let best = null, bw = -1;
-  for (const [f, w, g] of c) if (isN(x[f]) && x[f] * w > bw) { bw = x[f] * w; best = g; }
+  let best = null, bw = -Infinity;
+  for (const [f, w] of MOM) if (isN(x[f]) && x[f] * w > bw) { bw = x[f] * w; best = f; }
   if (!best) return null;
-  const [t, v] = best();
+  const [t, v] = { p3x: ['3M 초과 ' + ppt(x.r3x), x.r3x], p1x: ['1M 초과 ' + ppt(x.r1x), x.r1x], py: ['1Y ' + pct(x.y), x.y],
+    pv_eff: [isN(x.v) ? '거래대금 ' + x.v.toFixed(1) + '배' : '', isN(x.v) ? x.v - 1 : null] }[best];
   if (!t || /\s$/.test(t)) return null;
   return { t, c: isN(v) ? (v > 0 ? 'up' : v < 0 ? 'dn' : '') : '' };
 }
@@ -491,7 +487,7 @@ function heldThemes(m) {
 async function scFind(r, my, reason) {
   const m = S.market, k = S.period;
   const head = sub => hd('발견', sub) + tabs() + '<div class="body">' + seg();
-  if (peek(`rpc:tikr_discover_json:${JSON.stringify({ p_market: m })}`) === undefined) paint(my, head('') + loading(5) + '</div>');
+  if (discPeek(m) === undefined) paint(my, head('') + loading(5) + '</div>');
   let d, W;
   try { [d, W] = await Promise.all([rpc('tikr_discover_json', { p_market: m }), watchlist().catch(() => [])]); }
   catch (e) { paint(my, head('') + errPanel() + '</div>'); return; }
@@ -570,8 +566,7 @@ async function scStock(r, my) {
   catch (e) { paint(my, nav(sym, '') + '<div class="body">' + errPanel() + '</div>'); return; }
   const code = (d && d.symbol) || sym;
   const bench = d && d.bench ? d.bench : '';
-  const mkL = m === 'US' ? '미국' : bench === 'KOSDAQ' ? '코스닥' : bench === 'KOSPI' ? '코스피' : '한국';
-  let h = nav((d && d.name) || code, `${code} · ${mkL}`) + '<div class="body">';
+  let h = nav((d && d.name) || code, `${code} · ${mkLabel({ market: m, bench })}`) + '<div class="body">';
   const px = d && d.px, fx = d && d.fx;
   if (px && isN(px.v)) {
     const r2 = isN(px.chg) ? Number((px.chg * 100).toFixed(2)) : null;
@@ -594,8 +589,7 @@ async function scStock(r, my) {
   h += `<div class="panel g3" style="margin-top:16px">${cell('모멘텀', mv, ms)}${cell('펀더멘털', fv, fs)}${cell('밸류에이션', vl, vs)}</div>`;
   if (m === 'US') h += `<div id="usb" data-sym="${esc(code)}"></div>`;
   if (mom) {
-    const P = [['3M 초과수익', 'p3x', 40], ['1M 초과수익', 'p1x', 25], ['1Y 수익률', 'py', 15], ['거래대금 비중', 'pv_eff', 20]];
-    h += sec('모멘텀 점수 구성') + '<div class="panel">' + P.map(([nm, key, mx]) => sbRow(nm, isN(mom[key]) ? mom[key] * mx : null, mx)).join('') + '</div>';
+    h += sec('모멘텀 점수 구성') + '<div class="panel">' + MOM.map(([key, mx, nm]) => sbRow(nm, isN(mom[key]) ? mom[key] * mx : null, mx)).join('') + '</div>';
   }
   if (f || v) {
     const open = S.open['basis'];
@@ -630,22 +624,11 @@ async function toggleWatch(m, sym, bench, want) {
   const W = await watchlist();
   const ex = W.find(w => w.market === m && w.symbol === sym);
   if ((want === 'add' && ex) || (want === 'remove' && !ex)) { invalidate('mine'); return want; }
-  if (MOCK) {
-    let a = store.get('tikr_mock_wl', null) || [{ symbol: 'GEV', market: 'nasdaq' }];
-    a = ex ? a.filter(w => w.symbol !== ex.raw) : a.concat([m === 'KR' ? { symbol: sym + (bench === 'KOSDAQ' ? '.KQ' : '.KS'), market: bench === 'KOSDAQ' ? 'kosdaq' : 'kospi' } : { symbol: sym, market: 'nasdaq' }]);
-    store.set('tikr_mock_wl', a);
-  } else {
-    if (!sb) throw new Error('연결 실패');
-    if (ex) {
-      const { error } = await sb.rpc('tikr_watchlist_remove', { p_symbol: ex.raw });
-      if (error) throw new Error(error.message);
-    } else {
-      const raw = m === 'KR' ? sym + (bench === 'KOSDAQ' ? '.KQ' : '.KS') : sym;
-      const market = m === 'KR' ? (bench === 'KOSDAQ' ? 'kosdaq' : 'kospi') : 'nasdaq';
-      const { error } = await sb.rpc('tikr_watchlist_add', { p_symbol: raw, p_market: market });
-      if (error) throw new Error(error.message);
-    }
-  }
+  if (!sb) throw new Error('연결 실패');
+  const kq = bench === 'KOSDAQ';
+  const { error } = ex ? await sb.rpc('tikr_watchlist_remove', { p_symbol: ex.raw })
+    : await sb.rpc('tikr_watchlist_add', m === 'KR' ? { p_symbol: sym + (kq ? '.KQ' : '.KS'), p_market: kq ? 'kosdaq' : 'kospi' } : { p_symbol: sym, p_market: 'nasdaq' });
+  if (error) throw new Error(error.message);
   invalidate('mine');
   return ex ? 'remove' : 'add';
 }
@@ -708,7 +691,7 @@ async function scMine(r, my, reason) {
       h += `<div class="row" data-go="#/score"><div><div class="c">포트폴리오 점수</div><div class="num big2">${tot}${isN(dl) && dl !== 0 ? ` <span class="${dl > 0 ? 'up' : 'dn'}" style="font-size:var(--f2)">${dl > 0 ? '▲' : '▼'}${Math.abs(dl)}</span>` : ''}</div></div><div class="r"><span class="mu" style="font-size:var(--f2)">${isN(avg) ? '30일 평균 ' + Math.round(avg) : ''}</span><span class="chev">›</span></div></div>`;
       const ct = causeText(latest, md);
       if (ct) h += `<div class="row" data-go="#/score"><span style="font-size:var(--f2)">${esc(ct)}</span><span class="chev">›</span></div>`;
-      const discs = H.length ? [...new Set(H.map(x => x.market))].map(m => { const v = peek(`rpc:tikr_discover_json:${JSON.stringify({ p_market: m })}`); return v ? { m, d: v } : null; }) : [];
+      const discs = H.length ? [...new Set(H.map(x => x.market))].map(m => { const v = discPeek(m); return v ? { m, d: v } : null; }) : [];
       const ck = checksOf(md, latest, discs);
       if (ck.length) h += `<div class="cl one" data-go="#/score"><span class="chip w">점검</span><div class="t"><span>${esc(ck[0].short)}</span>${ck.length > 1 ? `<span class="mu" style="font-weight:400;white-space:nowrap">외 ${ck.length - 1} ›</span>` : '<span class="chev">›</span>'}</div></div>`;
     }
@@ -741,7 +724,7 @@ async function scMine(r, my, reason) {
     }
   }
   if (H.length && my === seq) {
-    const need = [...new Set(H.map(x => x.market))].filter(m => !S.discTried.has(m) && peek(`rpc:tikr_discover_json:${JSON.stringify({ p_market: m })}`) === undefined);
+    const need = [...new Set(H.map(x => x.market))].filter(m => !S.discTried.has(m) && discPeek(m) === undefined);
     need.forEach(m => S.discTried.add(m));
     if (need.length) Promise.all(need.map(m => rpc('tikr_discover_json', { p_market: m }).then(() => true).catch(() => false))).then(ok => { if (ok.some(Boolean) && my === seq && cur.name === 'mine') route('state'); });
   }
@@ -953,39 +936,6 @@ document.addEventListener('input', e => {
   if (e.target.id === 'q') { clearTimeout(searchTimer); const q = e.target.value.trim(); searchTimer = setTimeout(() => runSearch(q.slice(0, 30)), 300); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.getElementById('fbw').hidden) fbClose(); });
-
-let MOCKD = null;
-async function mockData() { if (!MOCKD) { const r = await fetch(MOCK); MOCKD = await r.json(); } return MOCKD; }
-function mockSeries() {
-  const out = []; let t = 50;
-  for (let i = 29; i >= 0; i--) {
-    const d = new Date(Date.UTC(2026, 8, 29) - i * 864e5).toISOString().slice(0, 10);
-    const pt = t; t = Math.max(20, Math.min(80, t + Math.sin(i) * 3));
-    out.push({ d, total: t, s_div: 11, s_mom: 12 + Math.sin(i), s_vol: 10, s_exc: 8, max_w_pct: 36.6, vol_ratio: 1.6, n_returns: 240, exc_raw_pct: -1.7, exc_disp_pct: -1.7,
-      exc_status: '5일 평균', subst_steps: 0, n_unvalued: 0, flags: [], d_div: 0, d_mom: t - pt, d_vol: i === 0 ? -1 : 0, d_exc: 0, cause_item: 'mom', cause_symbol: null });
-  }
-  return out;
-}
-async function mockRpc(fn, a) {
-  const d = await mockData(); const m = a && a.p_market === 'KR' ? 'KR' : 'US';
-  switch (fn) {
-    case 'tikr_home_json': return m === 'KR' ? d.homeKR : d.homeUS;
-    case 'tikr_discover_json': return m === 'KR' ? d.discKR : d.discUS;
-    case 'tikr_theme_json': return m === 'US' ? Object.assign({}, d.themeUS, { theme: a.p_theme }) : { market: 'KR', theme: a.p_theme, stat: null, bench: null, members: [] };
-    case 'tikr_stock_json': return m === 'KR' ? d.stockKR : d.stockMU;
-    case 'tikr_holdings_json': return d.hold;
-    case 'tikr_search_json': return d.s1 || [];
-    case 'tikr_portfolio_score_json': return d.portfolio || mockSeries();
-    case 'tikr_feedback_add': return { ok: true };
-    case 'tikr_track_symbol': return { ok: true, new: true };
-  }
-  return null;
-}
-async function mockFn(name, body) {
-  if (name === 'finnhub-earnings-surprise') return { symbol: body.symbol, surprises: [{ actual: 2, estimate: 1 }, { actual: 1.5, estimate: 1.2 }, { actual: 1, estimate: 1.1 }] };
-  if (name === 'stock-search') return { items: [] };
-  return {};
-}
 
 hist.push(location.hash || '#/home');
 route('nav');
