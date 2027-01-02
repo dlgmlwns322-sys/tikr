@@ -9,6 +9,15 @@ enabled = true
 [functions.bond-korea]
 verify_jwt = true
 
+[functions.bond-us]
+verify_jwt = true
+
+[functions.tikr-collect]
+verify_jwt = true
+
+[functions.tikr-extra]
+verify_jwt = true
+
 [functions.commodity-quote]
 verify_jwt = true
 

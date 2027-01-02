@@ -1,11 +1,12 @@
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { isService } from "../_shared/util.ts";
 
 const FRED_API_KEY = Deno.env.get("FRED_API_KEY")!;
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 
 Deno.serve(async (req) => {
-  if (req.headers.get("Authorization") !== `Bearer ${Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")}`) return new Response("unauthorized", { status: 401 });
+  if (!isService(req)) return new Response("unauthorized", { status: 401 });
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
   const url = new URL("https://api.stlouisfed.org/fred/series/observations");
